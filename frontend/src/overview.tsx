@@ -45,7 +45,7 @@ function twoMonthsBefore(today:string) {
 function memberActivity(rows:Trade[],today:string) {
   const buys=rows.filter(row=>purchase(row)&&row.asset==='ST')
   return {
-    monthGain:average(values(buys,row=>row.horizons['21']?.value)),
+    twoMonthGain:average(values(buys,row=>row.horizons['42']?.value)),
     yearGain:average(values(buys,row=>row.horizons['252']?.value)),
     monthTrades:rows.filter(row=>row.trade.startsWith(today.slice(0,7))&&row.trade<=today).length
   }
@@ -53,12 +53,12 @@ function memberActivity(rows:Trade[],today:string) {
 type MemberActivity=ReturnType<typeof memberActivity>
 function activityColumns<T>(activity:(row:T)=>MemberActivity|undefined):Column<T>[] {
   return [
-    {id:'monthGain',label:'1-month gain',value:row=>activity(row)?.monthGain??null,render:row=><Change value={activity(row)?.monthGain}/>},
+    {id:'twoMonthGain',label:'2-month gain',value:row=>activity(row)?.twoMonthGain??null,render:row=><Change value={activity(row)?.twoMonthGain}/>},
     {id:'yearGain',label:'1-year gain',value:row=>activity(row)?.yearGain??null,render:row=><Change value={activity(row)?.yearGain}/>},
     {id:'monthTrades',label:'Trades this month',value:row=>activity(row)?.monthTrades??null}
   ]
 }
-const gainMethod='Gains average purchase returns at 21 and 252 trading sessions after disclosure. Trades this month counts executions in the current calendar month.'
+const gainMethod='Gains average purchase returns at 42 and 252 trading sessions after disclosure. Trades this month counts executions in the current calendar month.'
 
 function StockRanking({rows,title}:{rows:Trade[];title:string}) {
   const stocks=[...groups(rows.filter(row=>row.ticker&&row.asset==='ST'),row=>row.ticker!).entries()]
@@ -88,7 +88,7 @@ export function Overview({data,today}:{data:Snapshot;today:string}) {
   const stats=new Map(members.map(member=>[member.id,member.activity]))
   const compact=tradeColumns(false).filter(column=>column.id!=='action')
   const filingColumns=[...compact.slice(0,2),...activityColumns<Trade>(row=>stats.get(row.member)),...compact.slice(2)]
-  const priceNote=data.pricing==='Unconfigured'?' Price history is unconfigured (—).':''
+  const priceNote=!data.prices.SPY?' Historical stock prices are unavailable (—).':' A dash means there are no completed, price-supported returns.'
   const series=monthly(trades.filter(row=>period==='All'||days(row.trade,today)<Number(period)))
   return <>
     <div className="page-title"><div><div className="eyebrow"><Radio size={13}/> CONGRESSIONAL MARKET INTELLIGENCE</div><h1>Market Overview</h1><p>Track disclosed trades, filing speed and market performance across Congress.</p></div><Status data={data}/></div>

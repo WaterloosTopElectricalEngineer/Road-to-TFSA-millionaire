@@ -4,7 +4,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 from statistics import mean, median, stdev
 
-HORIZONS = (1, 5, 10, 21, 63, 126, 252)
+HORIZONS = (1, 5, 10, 21, 42, 63, 126, 252)
 
 
 def days(start, end):
