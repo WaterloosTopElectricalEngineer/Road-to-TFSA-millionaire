@@ -6,10 +6,12 @@ export type Trade = {
   low:number; high:number|null; midpoint:number|null; owner:string; url:string; source:string; amendment:string;
   delay:number; publicDelay:number|null; latestPrice:number|null; priceDate:string|null; entryPrice:number|null;
   executionPrice:number|null; executionReturn:number|null; executionExcess:number|null; post:number|null; excess:number|null;
+  dashboardGains?:Record<string,number>;
   horizons:Record<string,Horizon>;
 }
 export type Prices = Record<string, Record<string,[number,number]>>
 export type Snapshot = {
+  dashboardPricing?:{source:string;checked:string;start:string;end:string}|null;
   status:string; error?:string; attempted?:string; updated:string|null; asof?:string; provider?:string; sourceGenerated?:string; sourceChecked?:string;
   pricing?:string; filingStart?:string; pricingDate?:string; mode?:string; years?:number[]; limit?:number; reviewed?:number; failed?:number;
   coverage?:[string,string]; trades:Trade[]; history?:Trade[]; prices:Prices;

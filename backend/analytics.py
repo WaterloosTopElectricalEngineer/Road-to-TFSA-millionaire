@@ -61,6 +61,25 @@ def metrics(trade, prices, sessions, mode):
     return result
 
 
+def dashboard_gains(trade, prices, sessions):
+    """Estimate fixed-horizon gains using the filing date when publication is unknown."""
+    bars = prices.get(trade['ticker'], {})
+    if trade['action'] != 'Purchase' or trade['asset'] != 'ST' or not bars:
+        return {}
+    available = eastern_day(trade['publication']) if trade['publication'] else trade['filed']
+    if not sessions or available < sessions[0]:
+        return {}
+    entry = bisect_right(sessions, available)
+    if entry >= len(sessions) or sessions[entry] not in bars:
+        return {}
+    opening = bars[sessions[entry]][0]
+    return {
+        str(horizon): percentage(opening, bars[sessions[entry + horizon]][1])
+        for horizon in (42, 252)
+        if entry + horizon < len(sessions) and sessions[entry + horizon] in bars
+    }
+
+
 def member_stats(rows, asof, start):
     delay = [row['delay'] for row in rows]
     buys = [row for row in rows if row['action'] == 'Purchase' and row['asset'] == 'ST']

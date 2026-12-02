@@ -47,6 +47,7 @@ jobs:
           DISCLOSURE_SOURCE: ${{ vars.DISCLOSURE_SOURCE }}
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+          MARKETPARQUET_API_KEY: ${{ secrets.MARKETPARQUET_API_KEY }}
           ENABLE_HOSTED_MARKET_DATA: ${{ vars.ENABLE_HOSTED_MARKET_DATA }}
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           ALERT_MAX_DELAY: ${{ vars.ALERT_MAX_DELAY }}

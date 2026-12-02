@@ -42,11 +42,11 @@ function twoMonthsBefore(today:string) {
   return date.toISOString().slice(0,10)
 }
 
-function memberActivity(rows:Trade[],today:string) {
+function memberActivity(rows:Trade[],today:string,filingEstimates:boolean) {
   const buys=rows.filter(row=>purchase(row)&&row.asset==='ST')
   return {
-    twoMonthGain:average(values(buys,row=>row.horizons['42']?.value)),
-    yearGain:average(values(buys,row=>row.horizons['252']?.value)),
+    twoMonthGain:average(values(buys,row=>filingEstimates?row.dashboardGains?.['42']:row.horizons['42']?.value)),
+    yearGain:average(values(buys,row=>filingEstimates?row.dashboardGains?.['252']:row.horizons['252']?.value)),
     monthTrades:rows.filter(row=>row.trade.startsWith(today.slice(0,7))&&row.trade<=today).length
   }
 }
@@ -84,16 +84,19 @@ export function Overview({data,today}:{data:Snapshot;today:string}) {
   const purchases=trades.filter(purchase), sales=trades.filter(sale)
   const cutoff=twoMonthsBefore(today)
   const inStockWindow=(row:Trade)=>row.trade>=cutoff&&row.trade<=today
-  const members=[...groups(trades,row=>row.member)].map(([id,rows])=>({id,name:rows[0].name,total:rows.length,activity:memberActivity(rows,today)}))
+  const marketPricing=data.dashboardPricing
+  const members=[...groups(trades,row=>row.member)].map(([id,rows])=>({id,name:rows[0].name,total:rows.length,activity:memberActivity(rows,today,Boolean(marketPricing))}))
   const stats=new Map(members.map(member=>[member.id,member.activity]))
   const compact=tradeColumns(false).filter(column=>column.id!=='action')
   const filingColumns=[...compact.slice(0,2),...activityColumns<Trade>(row=>stats.get(row.member)),...compact.slice(2)]
-  const priceNote=!data.prices.SPY?' Historical stock prices are unavailable (—).':' A dash means there are no completed, price-supported returns.'
+  const gainDescription=marketPricing?'Estimated gains over 42 and 252 sessions from the next market open after publication, using the filing date when publication is unknown. Trades this month counts executions in the current calendar month.':gainMethod
+  const priceNote=marketPricing?' A dash means there are no completed, price-supported returns.':!data.prices.SPY?' Historical stock prices are unavailable (—).':' A dash means there are no completed, price-supported returns.'
   const series=monthly(trades.filter(row=>period==='All'||days(row.trade,today)<Number(period)))
   return <>
     <div className="page-title"><div><div className="eyebrow"><Radio size={13}/> CONGRESSIONAL MARKET INTELLIGENCE</div><h1>Market Overview</h1><p>Track disclosed trades, filing speed and market performance across Congress.</p></div><Status data={data}/></div>
     {data.error&&<div className="notice">{data.error}</div>}
     {!data.updated&&<div className="notice">No production snapshot loaded. Run the filing import to populate this workspace.</div>}
+    {marketPricing&&<p className="footnote">Gain estimates use <a href="https://marketparquet.com/">MarketParquet</a> prices ({marketPricing.start} to {marketPricing.end}).</p>}
     <div className="metrics dashboard-metrics">
       <Metric label="Members tracked" value={number(new Set(trades.map(r=>r.member)).size)} detail={[...new Set(trades.map(r=>r.chamber))].sort().join(" and ") || "Awaiting imported filings"} icon={<Users size={16}/>}/>
       <Metric label="Active members" value={number(new Set(active.map(r=>r.member)).size)} detail="Executed in the last 30 days" icon={<Activity size={16}/>}/>
@@ -110,12 +113,12 @@ export function Overview({data,today}:{data:Snapshot;today:string}) {
       <StockRanking title="Most purchased stocks" rows={purchases.filter(inStockWindow)}/>
       <StockRanking title="Most sold stocks" rows={sales.filter(inStockWindow)}/>
     </div>
-    <Panel title="Recent purchase filings" description={gainMethod+priceNote} action={<a className="button" href={href('feed')}>View trade feed <ArrowRight size={15}/></a>}><Table rows={purchases} columns={filingColumns} rowKey={r=>r.id} limit={7} defaultSort="filed"/></Panel>
-    <Panel title="Recent sale filings" description={gainMethod+priceNote}><Table rows={sales} columns={filingColumns} rowKey={r=>r.id} limit={7} defaultSort="filed"/></Panel>
+    <Panel title="Recent purchase filings" description={gainDescription+priceNote} action={<a className="button" href={href('feed')}>View trade feed <ArrowRight size={15}/></a>}><Table rows={purchases} columns={filingColumns} rowKey={r=>r.id} limit={7} defaultSort="filed"/></Panel>
+    <Panel title="Recent sale filings" description={gainDescription+priceNote}><Table rows={sales} columns={filingColumns} rowKey={r=>r.id} limit={7} defaultSort="filed"/></Panel>
     <div className="dashboard-grid equal">
       <Panel title="Estimated monthly volume" description="Reported purchase and sale range midpoints by execution month"><Chart data={series} series={[{key:'Buy volume',color:green},{key:'Sell volume',color:coral}]} format={v=>v>=1e6?'$'+number(v/1e6,1)+'M':v>=1000?'$'+number(v/1000)+'K':currency(v)}/></Panel>
       <Panel title="Filing speed" description="Calendar days between execution and official filing"><Chart data={trades.length?delayChart(trades):[]} series={[{key:'Filings',color:colors.blue}]}/></Panel>
-      <Panel title="Most active members" description={gainMethod+priceNote}>
+      <Panel title="Most active members" description={gainDescription+priceNote}>
         <Table rows={members} rowKey={member=>member.id} defaultSort="total" limit={6} columns={[
           {id:'member',label:'Member',value:member=>member.name,render:member=><a href={href('members',member.id)}>{member.name}</a>},
           ...activityColumns<(typeof members)[number]>(member=>member.activity),

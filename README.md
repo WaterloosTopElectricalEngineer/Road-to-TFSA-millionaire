@@ -143,3 +143,9 @@ The dashboard, browse-all screener, recent feed, stock/member/transaction pages,
 Local filing research can run at $0 in subscription fees. Standard [GitHub-hosted Actions](https://docs.github.com/en/actions/concepts/billing-and-usage) are free on public repositories and [Pages on GitHub Free](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) is available for public repos within usage limits. Private hosted workloads have plan allowances and a different Pages eligibility model. Provider terms, pricing, quotas and availability can change. Stay within the current limits and retain a replacement data provider path.
 
 For research only. Disclosures and trading patterns provide no basis on their own for conclusions about unlawful conduct. Investing involves risk.
+
+### Free MarketParquet dashboard gains
+
+Generate a key on the [MarketParquet account page](https://marketparquet.com/account). Add it as the GitHub Actions repository secret `MARKETPARQUET_API_KEY` or pass that environment variable to the local updater. The adapter requests only the recent daily free window. The raw daily bars stay in memory and are never written to the public snapshot or the Actions cache. The site publishes derived dashboard gains and credits MarketParquet. See the [data license](https://marketparquet.com/license).
+
+These estimates use the next market open following known publication, falling back to the official filing date when the publication timestamp is unknown. They do not feed the strict backtester. Trades with incomplete price coverage or an immature horizon are excluded. The free window supports many two-month gains but generally cannot cover a full 252-session gain.
