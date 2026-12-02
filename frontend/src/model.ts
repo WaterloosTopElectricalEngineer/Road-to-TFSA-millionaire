@@ -6,6 +6,7 @@ export type Trade = {
   low:number; high:number|null; midpoint:number|null; owner:string; url:string; source:string; amendment:string;
   delay:number; publicDelay:number|null; latestPrice:number|null; priceDate:string|null; entryPrice:number|null;
   executionPrice:number|null; executionReturn:number|null; executionExcess:number|null; post:number|null; excess:number|null;
+  dashboardGainDates?:Record<string,string>;
   dashboardGains?:Record<string,number>;
   horizons:Record<string,Horizon>;
 }
@@ -69,3 +70,39 @@ function median(values:number[]) {
   return (sorted[Math.floor(mid)]+sorted[Math.ceil(mid)])/2
 }
 export type Stats = ReturnType<typeof summarize>
+
+const torontoFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone:'America/Toronto',year:'numeric',month:'short',day:'numeric',
+  hour:'numeric',minute:'2-digit',timeZoneName:'short'
+})
+export function torontoTime(value?:string|null) {
+  const timestamp=value?Date.parse(value):NaN
+  return Number.isFinite(timestamp)?torontoFormatter.format(timestamp):'Unavailable'
+}
+
+export function modeledPurchasePerformance(rows:Trade[]) {
+  const changes=new Map<string,number>()
+  let purchases=0
+  for(const row of rows){
+    if(row.action!=='Purchase'||row.asset!=='ST'||row.midpoint==null) continue
+    const observations=row.dashboardGainDates&&Object.keys(row.dashboardGainDates).length
+      ?Object.entries(row.dashboardGainDates).map(([h,date])=>({date,value:row.dashboardGains?.[h]}))
+      :Object.entries(row.horizons).map(([,h])=>h)
+    let previous=0
+    let counted=false
+    for(const {date,value} of observations.sort((a,b)=>a.date.localeCompare(b.date))){
+      if(value==null) continue
+      const marked=row.midpoint*value/100
+      changes.set(date,(changes.get(date)??0)+marked-previous)
+      previous=marked
+      counted=true
+    }
+    if(counted) purchases++
+  }
+  let total=0
+  const points=[...changes].sort(([a],[b])=>a.localeCompare(b)).map(([date,change])=>{
+    total+=change
+    return {date,'Estimated net gain':total}
+  })
+  return {points,total:purchases?total:null,purchases}
+}

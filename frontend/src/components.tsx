@@ -68,7 +68,7 @@ export function Chart({data,series,x='date',format=number,markers=[]}:{data:Reco
       <XAxis dataKey={x} tick={{fill:'#91a0b8',fontSize:11}} axisLine={false} tickLine={false} minTickGap={22}/>
       <YAxis tickFormatter={format} tick={{fill:'#91a0b8',fontSize:11}} axisLine={false} tickLine={false} width={58}/>
       <Tooltip formatter={value=>typeof value==='number'?format(value):value} contentStyle={{background:'#172235',border:'1px solid #30415e',borderRadius:8}} labelStyle={{color:'#e7edf7'}}/>
-      {series.map(item=>item.kind==='line'?<Line key={item.key} type="linear" dataKey={item.key} stroke={item.color} strokeWidth={2} dot={false} isAnimationActive={false}/>:<Bar key={item.key} dataKey={item.key} fill={item.color} radius={[3,3,0,0]} maxBarSize={28} isAnimationActive={false}/>)}
+      {series.map(item=>item.kind==='line'?<Line key={item.key} type="linear" dataKey={item.key} stroke={item.color} strokeWidth={2} dot={data.length===1} isAnimationActive={false}/>:<Bar key={item.key} dataKey={item.key} fill={item.color} radius={[3,3,0,0]} maxBarSize={28} isAnimationActive={false}/>)}
       {markers.map((point,i)=><ReferenceDot key={i} x={point.x} y={point.y} r={4} stroke="#111827" fill={point.buy?'#44d7aa':'#ff8d8a'}/>)}
     </ComposedChart></ResponsiveContainer></div>
 }

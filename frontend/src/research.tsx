@@ -1,6 +1,6 @@
 import {useMemo,useState} from 'react'
 import {ArrowRight, Bookmark, ListFilter, Search, Star} from 'lucide-react'
-import {amount,average,currency,days,groups,href,number,percent,recent,sale,summarize,values} from './model'
+import {modeledPurchasePerformance,amount,average,currency,days,groups,href,number,percent,recent,sale,summarize,values} from './model'
 import type {Snapshot,Stats,Trade} from './model'
 import {Action,Change,Chart,Empty,Filing,Metric,Panel,Table,tradeColumns,useStored} from './components'
 import type {Column} from './components'
@@ -109,12 +109,16 @@ export function Profile({data,id,today,watch,toggle}:{data:Snapshot;id:string;to
   const trades=data.trades.filter(row=>row.member===id)
   const member=[...trades].sort((a,b)=>b.filed.localeCompare(a.filed))[0]
   if(!member) return <Empty>This member is outside the imported coverage.</Empty>
+  const performance=modeledPurchasePerformance(trades)
   const stats=summarize(trades,today,data.filingStart??data.coverage?.[0]??today)
   const volume=(action:(row:Trade)=>boolean)=>trades.filter(action).reduce((sum,row)=>sum+(row.midpoint??0),0)
   const horizonData=[1,5,10,21,42,63,126,252].map(h=>({date:h+'d',Return:average(values(trades.filter(r=>r.action==='Purchase'),r=>r.horizons[h]?.value)),Excess:average(values(trades.filter(r=>r.action==='Purchase'),r=>r.horizons[h]?.excess))}))
   const concentrations=[...groups(trades,r=>r.ticker??r.asset??'Other')].sort((a,b)=>b[1].length-a[1].length).slice(0,10)
   return <><Heading title={member.name} description={[member.party,member.state,member.chamber,member.current===true?'Currently serving':member.current===false?'Former member':'Status unavailable'].filter(Boolean).join(' · ')} action={<WatchButton kind="members" id={id} watch={watch} toggle={toggle}/>}/>
     <div className="metrics"><Metric label="Transactions" value={number(trades.length)} detail={number(stats.recent)+' executed in 30 days'}/><Metric label="Average filing delay" value={number(stats.avgDelay,1)+'d'} detail={number(stats.medDelay,1)+'d median'}/><Metric label="Monthly frequency" value={number(stats.monthly,2)} detail="Based on imported coverage"/><Metric label="Estimated purchases" value={currency(volume(r=>r.action==='Purchase'))}/><Metric label="Estimated sales" value={currency(volume(sale))}/><Metric label="Latest execution" value={stats.latestTrade} detail={'Last filed '+stats.latestFiling}/><Metric label="21-session purchase return" value={<Change value={stats.mean21}/>} detail={stats.sample+' eligible · '+stats.symbols+' symbols'}/><Metric label="21-session excess" value={<Change value={stats.excess} unit=" pp"/>} detail={stats.sample<20?'Small or unavailable sample':'Versus SPY'}/></div>
+    <Panel title="Estimated net gain over time" description="Cumulative USD gain or loss on price-covered purchases. Each purchase is sized at its reported dollar midpoint and marked at available return checkpoints. Sales, fees and undisclosed holdings are excluded.">
+      {performance.purchases?<><div className="panel-text"><strong className={performance.total!>=0?'positive':'negative'}>{currency(performance.total,2)}</strong> · {number(performance.purchases)} purchases · {performance.points[0].date} to {performance.points.at(-1)?.date}</div><Chart data={performance.points} series={[{key:'Estimated net gain',color:colors.green,kind:'line'}]} format={value=>currency(value)}/></>:<Empty>No purchases have both a reported amount midpoint and supported price history.</Empty>}
+    </Panel>
     <div className="dashboard-grid equal">
       <Panel title="Monthly activity"><Chart data={monthly(trades)} series={activitySeries}/></Panel>
       <Panel title="Filing delay distribution"><Chart data={delayChart(trades)} series={[{key:'Filings',color:colors.blue}]}/></Panel>

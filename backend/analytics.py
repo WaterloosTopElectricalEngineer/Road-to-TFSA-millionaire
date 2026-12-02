@@ -64,16 +64,19 @@ def metrics(trade, prices, sessions, mode):
 def dashboard_gains(trade, prices, sessions, previous=None):
     """Retain completed returns and extend them across overlapping free price windows."""
     if trade['action'] != 'Purchase' or trade['asset'] != 'ST':
-        return {}, None
+        return {}, None, {}
     available = eastern_day(trade['publication']) if trade['publication'] else trade['filed']
     previous = previous or {}
     checkpoint = previous.get('dashboardGainCheckpoint')
     if checkpoint and checkpoint['available'] != available:
         checkpoint, previous = None, {}
     gains = dict(previous.get('dashboardGains', {})) if checkpoint else {}
+    dates = dict(previous.get('dashboardGainDates', {})) if checkpoint else {}
+    if checkpoint:
+        dates[str(checkpoint['sessions'])] = checkpoint['date']
     bars = prices.get(trade['ticker'], {})
-    if not sessions or not bars or '252' in gains:
-        return gains, checkpoint
+    if not sessions or not bars or ('252' in gains and len(dates) >= len(gains)):
+        return gains, checkpoint, dates
 
     entry = bisect_right(sessions, available)
     if available >= sessions[0] and entry < len(sessions) and sessions[entry] in bars:
@@ -84,22 +87,23 @@ def dashboard_gains(trade, prices, sessions, previous=None):
     elif checkpoint and checkpoint['date'] in bars:
         anchor = bisect_right(sessions, checkpoint['date']) - 1
         if anchor < 0 or sessions[anchor] != checkpoint['date']:
-            return gains, checkpoint
+            return gains, checkpoint, dates
         elapsed = checkpoint['sessions']
         base = bars[checkpoint['date']][1]
         factor = 1 + gains[str(elapsed)] / 100
     else:
-        return gains, checkpoint
+        return gains, checkpoint, dates
 
-    for horizon in range(42, 253, 21):
+    for horizon in range(21, 253, 21):
         target = anchor + horizon - elapsed
         if horizon <= elapsed or target >= len(sessions) or sessions[target] not in bars:
             continue
         close = bars[sessions[target]][1]
+        dates[str(horizon)] = sessions[target]
         gains[str(horizon)] = percentage(base, factor * close)
         if not checkpoint or horizon >= checkpoint['sessions']:
             checkpoint = {'available': available, 'date': sessions[target], 'sessions': horizon}
-    return gains, checkpoint
+    return gains, checkpoint, dates
 
 
 def member_stats(rows, asof, start):

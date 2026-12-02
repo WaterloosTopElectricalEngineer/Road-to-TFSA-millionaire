@@ -109,3 +109,14 @@ test('dashboard separates buys and sales and shows the same member activity in b
     await expect(panel(title).getByRole('cell',{name:'2',exact:true}).first()).toBeVisible()
   }
 })
+
+test('member history shows cumulative net gains and Toronto update times',async({page})=>{
+  const buy={...testTrade,midpoint:1000,dashboardGainDates:{'21':'2026-02-13','42':'2026-03-16'},dashboardGains:{'21':10,'42':-5}}
+  await page.route('**/data/snapshot.json',route=>route.fulfill({json:{...snapshot,updated:'2026-01-15T22:00:00Z',trades:[buy]}}))
+  await page.goto('/#/members/'+buy.member)
+  const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Estimated net gain over time'})})
+  await expect(panel.getByText('-$50.00',{exact:true})).toBeVisible()
+  await expect(panel.getByText('2026-02-13 to 2026-03-16')).toBeVisible()
+  await page.getByRole('link',{name:'Settings',exact:true}).click()
+  await expect(page.locator('dd').filter({hasText:/5:00.*(?:EST|GMT-5)/i}).first()).toBeVisible()
+})

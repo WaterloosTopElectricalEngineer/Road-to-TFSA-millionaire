@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Activity, BookOpen, ChartNoAxesCombined, ChevronRight, CircleHelp, FlaskConical, LayoutDashboard, Menu, Radio, Search, Settings, Star, Users, X} from 'lucide-react'
-import {empty,href,number} from './model'
+import {torontoTime,empty,href,number} from './model'
 import type {Snapshot} from './model'
 import {Empty,Panel,useStored} from './components'
 import {Overview,Status} from './overview'
@@ -30,9 +30,9 @@ function Methodology({data}:{data:Snapshot}) {
     </div></>
 }
 function SettingsPage({data,reload}:{data:Snapshot;reload:()=>void}) {
-  const rows=[['Filing provider',data.provider??'Unconfigured'],['Provider status',data.status],['Last successful update',data.updated??'Unavailable'],
-    ['Latest attempted update',data.attempted??'Unavailable'],['Transaction coverage',data.coverage?.join(' to ')??'Unavailable'],
-    ['Selected filing years',data.years?.join(', ')??'Unavailable'],['Source snapshot published',data.sourceGenerated??'Unavailable'],['Source last checked',data.sourceChecked??'Unavailable'],['Import limit',data.limit?number(data.limit)+' newest reports':'All reports in selected indexes'],
+  const rows=[['Filing provider',data.provider??'Unconfigured'],['Provider status',data.status],['Last successful update',torontoTime(data.updated)],
+    ['Latest attempted update',torontoTime(data.attempted)],['Transaction coverage',data.coverage?.join(' to ')??'Unavailable'],
+    ['Selected filing years',data.years?.join(', ')??'Unavailable'],['Source snapshot published',torontoTime(data.sourceGenerated)],['Source last checked',torontoTime(data.sourceChecked)],['Import limit',data.limit?number(data.limit)+' newest reports':'All reports in selected indexes'],
     ['Reports for review / no eligible rows',number(data.reviewed)],['Failed requests or decodes',number(data.failed)],
     ['Pricing adapter',data.pricing??'Unconfigured'],['Most recent SPY price date',data.pricingDate??'Unavailable'],
     ['Modeled availability',data.mode??'Unavailable']]
@@ -74,7 +74,7 @@ function App() {
     ...new Map(data.trades.filter(r=>r.ticker).map(r=>[r.ticker,{key:'stocks/'+r.ticker,title:r.ticker!,subtitle:r.company,url:href('stocks',r.ticker!)}])).values()
   ],[data.trades])
   const matching=query.trim()?entities.filter(r=>(r.title+' '+r.subtitle).toLowerCase().includes(query.toLowerCase().trim())).slice(0,8):[]
-  const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/New_York'})
+  const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Toronto'})
   const active=route.page==='members'?'screener':route.page==='trade'?'feed':route.page
   const section=nav.find(([id])=>id===active)?.[1]??'Overview'
   const toggle=(kind:keyof Watch,id:string)=>setWatch(previous=>({...previous,[kind]:previous[kind].includes(id)?previous[kind].filter(x=>x!==id):[...previous[kind],id]}))
@@ -96,7 +96,7 @@ function App() {
     {mobile&&<button className="backdrop" aria-label="Close navigation" onClick={()=>setMobile(false)}/>}
     <aside className={'sidebar '+(mobile?'open':'')}><a className="brand" href={href('overview')}><div className="brand-icon"><Activity size={23} strokeWidth={2.6}/></div><div><strong>Road to TFSA <span>Millionaire</span></strong><small>CONGRESSIONAL INTELLIGENCE</small></div></a>
       <nav aria-label="Primary navigation">{nav.map(([id,label,Icon],i)=><a key={id} className={(active===id?'current ':'')+(i===6?'separator':'')} aria-current={active===id?'page':undefined} href={href(id)}><Icon size={17}/><span>{label}</span></a>)}</nav>
-      <div className="sidebar-foot"><div><i className={data.status==='ok'?'live-dot':'offline-dot'}/><span>{data.updated?'Congressional data snapshot':'Awaiting source data'}</span></div><small>{data.updated?'Updated '+data.updated.slice(0,16).replace('T',' ')+' UTC':'No data imported'}</small></div>
+      <div className="sidebar-foot"><div><i className={data.status==='ok'?'live-dot':'offline-dot'}/><span>{data.updated?'Congressional data snapshot':'Awaiting source data'}</span></div><small>{data.updated?'Updated '+torontoTime(data.updated):'No data imported'}</small></div>
     </aside>
     <div className="body">
       <header className="topbar"><div className="breadcrumb"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={()=>setMobile(!mobile)}>{mobile?<X size={20}/>:<Menu size={20}/>}</button><span>Research</span><ChevronRight size={13}/><strong>{section}</strong></div>

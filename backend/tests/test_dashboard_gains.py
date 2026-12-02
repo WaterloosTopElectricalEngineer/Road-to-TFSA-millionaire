@@ -10,23 +10,24 @@ class DashboardGainsTests(unittest.TestCase):
         ticker = {session: (100, 100) for session in sessions}
         ticker[sessions[43]] = (110, 120)
         trade = {'ticker': 'ABC', 'asset': 'ST', 'action': 'Purchase', 'filed': sessions[0], 'publication': None}
-        self.assertEqual(dashboard_gains(trade, {'ABC': ticker}, sessions)[0], {'42': 20})
+        self.assertEqual(dashboard_gains(trade, {'ABC': ticker}, sessions)[0], {'21': 0, '42': 20})
         self.assertEqual(dashboard_gains({**trade, 'filed': '2024-12-30'}, {'ABC': ticker}, sessions)[0], {})
-        self.assertEqual(dashboard_gains({**trade, 'publication': sessions[2]}, {'ABC': ticker}, sessions)[0], {})
+        self.assertEqual(dashboard_gains({**trade, 'publication': sessions[2]}, {'ABC': ticker}, sessions)[0], {'21': 0})
 
     def test_extends_retained_gain_after_entry_leaves_rolling_window(self):
         sessions = [(date(2025, 1, 1) + timedelta(days=i)).isoformat() for i in range(275)]
         trade = {'ticker': 'ABC', 'asset': 'ST', 'action': 'Purchase', 'filed': sessions[0], 'publication': None}
         initial = {session: (100, 110) for session in sessions[:240]}
-        gains, checkpoint = dashboard_gains(trade, {'ABC': initial}, sessions[:240])
+        gains, checkpoint, dates = dashboard_gains(trade, {'ABC': initial}, sessions[:240])
         self.assertEqual(checkpoint['sessions'], 231)
         self.assertNotIn('252', gains)
         # Prices are rescaled after a split. Only the ratio in the new window is used.
         rolling = {session: (55, 55) for session in sessions[15:]}
         rolling[sessions[253]] = (60, 66)
-        old = {'dashboardGains': gains, 'dashboardGainCheckpoint': checkpoint}
-        extended, _ = dashboard_gains(trade, {'ABC': rolling}, sessions[15:], old)
+        old = {'dashboardGains': gains, 'dashboardGainCheckpoint': checkpoint, 'dashboardGainDates': dates}
+        extended, _, extended_dates = dashboard_gains(trade, {'ABC': rolling}, sessions[15:], old)
         self.assertEqual(extended['252'], 32)
+        self.assertEqual(extended_dates['252'], sessions[253])
         self.assertEqual(extended['42'], gains['42'])
 
     def test_marketparquet_sample_and_authenticated_day_columns(self):
