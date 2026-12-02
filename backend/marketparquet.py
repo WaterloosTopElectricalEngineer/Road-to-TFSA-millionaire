@@ -1,7 +1,7 @@
 """Free-tier end-of-day bars for computing publishable derived statistics."""
 import io
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from urllib.parse import urlencode, urlsplit
 
 from .providers import price_bar, request
@@ -10,15 +10,19 @@ BASE = 'https://marketparquet.com'
 
 
 def daily_rows(payload, expected_day, symbols):
-    from pyarrow.parquet import read_table
+    from pyarrow.parquet import ParquetFile
 
-    table = read_table(io.BytesIO(payload), columns=['date', 'symbol', 'open', 'close'])
+    file = ParquetFile(io.BytesIO(payload))
+    day_column = 'date' if 'date' in file.schema_arrow.names else 'timestamp'
+    table = file.read(columns=[day_column, 'symbol', 'open', 'close'])
     bars = {}
     for row in table.to_pylist():
         ticker = row['symbol']
         if ticker not in symbols:
             continue
-        day, opening, closing = price_bar(row['date'].isoformat(), row['open'], row['close'])
+        stamp = row[day_column]
+        session = stamp.date() if isinstance(stamp, datetime) else stamp
+        day, opening, closing = price_bar(session.isoformat(), row['open'], row['close'])
         if day != expected_day or ticker in bars:
             raise ValueError('Unexpected day or duplicate symbol in MarketParquet file')
         bars[ticker] = (opening, closing)
