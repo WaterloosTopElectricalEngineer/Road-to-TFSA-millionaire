@@ -1,0 +1,89 @@
+import {expect,test} from '@playwright/test'
+import {simulate} from '../src/backtest'
+import type {Strategy} from '../src/backtest'
+import type {Snapshot,Trade} from '../src/model'
+
+const testTrade:Trade = {
+  id:'fixture-only',filingId:'1234567',member:'T000001',name:'Test Member',state:'CA',party:'Independent',current:true,chamber:'House',
+  ticker:'TST',company:'Test Equity',asset:'ST',action:'Purchase',trade:'2026-01-09',filed:'2026-01-12',
+  publication:null,discovered:'2026-01-12T22:00:00Z',retrieved:'2026-01-12T22:00:00Z',available:'2026-01-12',entry:'2026-01-13',
+  low:1001,high:15000,midpoint:8000.5,owner:'Self',url:'https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/1234567.pdf',
+  source:'Fixture',amendment:'new',delay:3,publicDelay:null,latestPrice:120,priceDate:'2026-01-15',entryPrice:100,
+  executionPrice:90,executionReturn:33.3,executionExcess:27,post:20,excess:15,horizons:{}
+}
+const snapshot:Snapshot={status:'ok',updated:'2026-01-15T22:00:00Z',pricing:'Fixture',pricingDate:'2026-01-15',mode:'observed',
+  coverage:['2026-01-09','2026-01-15'],trades:[testTrade],prices:{
+    SPY:{'2026-01-12':[100,100],'2026-01-13':[100,100],'2026-01-14':[102,103],'2026-01-15':[104,105]},
+    TST:{'2026-01-13':[100,100],'2026-01-14':[110,110],'2026-01-15':[120,120]}
+  }}
+const defaults:Strategy={capital:1000,size:700,sizing:'cash',delay:7,hold:1,maxPositions:1,maxWeight:100,
+  cost:5,slippage:0,start:'2026-01-12',end:'2026-01-15',members:'',tickers:'',exits:false,minFrequency:'',minExcess:'',benchmark:'SPY'}
+
+test('limits capital and positions and applies commissions',()=>{
+  const result=simulate({...snapshot,trades:[testTrade,{...testTrade,id:'fixture-second'}]},defaults)
+  expect(result.completed).toHaveLength(1)
+  expect(result.skipped).toBe(1)
+  expect(result.fees).toBe(10)
+  expect(result.end).toBeCloseTo(1059.5)
+  expect(result.benchmarkReturn).toBeCloseTo(5)
+  const constrained=simulate(snapshot,{...defaults,capital:9})
+  expect(constrained.completed).toHaveLength(0)
+  expect(constrained.end).toBe(9)
+})
+
+test('excludes same-session and future performance from eligibility',()=>{
+  const history=Array.from({length:25},(_,i)=>({...testTrade,id:'prior-'+i,entry:'2025-12-01',available:'2025-11-30',
+    horizons:{'21':{date:i<18?'2026-01-12':'2026-01-13',value:30,excess:30}}}))
+  const options={...defaults,minExcess:'1'}
+  expect(simulate({...snapshot,trades:[testTrade,...history]},options).completed).toHaveLength(0)
+  expect(simulate({...snapshot,trades:[testTrade,...history.map(row=>({...row,horizons:{'21':{date:'2026-01-12',value:30,excess:30}}}))]},options).completed).toHaveLength(1)
+  expect(()=>simulate({...snapshot,mode:'filing'},defaults)).toThrow(/observed availability/)
+})
+
+test.beforeEach(async({page})=>{
+  await page.route('**/data/snapshot.json',route=>route.fulfill({json:snapshot}))
+})
+
+test('navigation, charts, table sorting, filters, and persistent watchlist',async({page})=>{
+  await page.goto('/')
+  await expect(page.getByRole('heading',{name:'Market Overview'})).toBeVisible()
+  await expect(page.locator('.recharts-surface').first()).toBeVisible()
+  await page.getByRole('link',{name:'Congressional Traders'}).click()
+  await expect(page.getByText('No members match')).toBeVisible()
+  await page.getByRole('button',{name:'Show all traders'}).click()
+  await expect(page.getByRole('link',{name:'Test Member'})).toBeVisible()
+  await page.getByRole('button',{name:'Median delay'}).click()
+  await expect(page.getByRole('columnheader',{name:'Median delay'})).toHaveAttribute('aria-sort','descending')
+  await page.getByRole('button',{name:'Filters'}).click()
+  await page.getByLabel('Saved screen name').fill('My screen')
+  await page.getByRole('button',{name:'Save screen'}).click()
+  await page.getByRole('link',{name:'Test Member'}).click()
+  await page.getByRole('button',{name:'Watch',exact:true}).click()
+  await page.getByRole('link',{name:'Watchlist'}).click()
+  await expect(page.getByRole('link',{name:'Test Member'})).toBeVisible()
+  await expect(page.getByRole('link',{name:'My screen'})).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('link',{name:'Test Member'})).toBeVisible()
+  await page.getByRole('link',{name:'Recent Trades'}).click()
+  await page.getByRole('combobox',{name:'Action',exact:true}).selectOption('Sales')
+  await expect(page.getByText('No results match')).toBeVisible()
+  await page.getByRole('combobox',{name:'Action',exact:true}).selectOption('Purchases')
+  await expect(page.getByRole('link',{name:'Inspect'})).toBeVisible()
+  await page.getByRole('link',{name:'Inspect'}).click()
+  await expect(page.getByRole('heading',{name:'Transaction details'})).toBeVisible()
+})
+
+test('mobile search and navigation',async({page})=>{
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('/')
+  await expect(page.getByRole('heading',{name:'Market Overview'})).toBeVisible()
+  await page.getByRole('button',{name:'Open navigation'}).click()
+  await page.getByRole('link',{name:'Stock Intelligence'}).click()
+  const search=page.getByRole('combobox',{name:'Global search'})
+  await search.fill('TST')
+  await search.press('ArrowDown')
+  await search.press('Enter')
+  await expect(page.getByRole('heading',{name:'TST',exact:true})).toBeVisible()
+  const horizontal=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth)
+  expect(horizontal).toBe(false)
+})
