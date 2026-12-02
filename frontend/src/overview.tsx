@@ -1,16 +1,18 @@
 import {useMemo,useState} from 'react'
 import {Activity, ArrowRight, CalendarDays, ChartNoAxesCombined, Clock3, Layers3, Radio, TrendingUp, Users} from 'lucide-react'
-import {average,currency,days,groups,href,number,recent,sale} from './model'
+import {average,currency,days,groups,href,number,recent,sale,values} from './model'
 import type {Snapshot,Trade} from './model'
 import {simulate,standardStrategy} from './backtest'
-import {Chart,Empty,Metric,Panel,Table,tradeColumns} from './components'
+import {Change,Chart,Empty,Metric,Panel,Table,tradeColumns} from './components'
+
+import type {Column} from './components'
 
 const green='#44d7aa', coral='#ef8291', violet='#9484ff'
 export const colors={green,coral,violet,blue:'#66a8fa'}
 export function monthly(rows:Trade[]) {
   return [...groups(rows,r=>r.trade.slice(0,7))].sort(([a],[b])=>a.localeCompare(b)).map(([date,trades])=>({
     date,Purchases:trades.filter(row=>row.action==='Purchase').length,Sales:trades.filter(sale).length,
-    Volume:trades.reduce((sum,row)=>sum+(row.midpoint??0),0)
+    'Buy volume':estimatedVolume(trades.filter(purchase)), 'Sell volume':estimatedVolume(trades.filter(sale))
   }))
 }
 export function delayChart(rows:Trade[]) {
@@ -23,14 +25,54 @@ export function Status({data}:{data:Snapshot}) {
   const stale=(data.updated!==null&&Date.now()-Date.parse(data.updated)>3*3_600_000)||Boolean(data.sourceChecked&&Date.now()-Date.parse(data.sourceChecked)>48*3_600_000)
   return <div className={'status '+(data.status!=='ok'||stale?'attention':'')}><i/>{data.status==='ok'?(stale?'Snapshot stale':'Data source connected'):data.status==='partial'?'Partial coverage':data.status==='failed'?'Update failed':'Source unconfigured'}</div>
 }
-function Ranking({rows,kind}:{rows:Trade[];kind:'stocks'|'members';}) {
-  const rank=[...groups(rows,r=>kind==='stocks'?r.ticker??'':r.member)].filter(([id])=>id).sort((a,b)=>b[1].length-a[1].length||a[0].localeCompare(b[0])).slice(0,6)
-  if(!rank.length) return <Empty>No matching transactions.</Empty>
-  return <div className="ranking">{rank.map(([id,trades])=><a href={href(kind,id)} key={id}><span className="rank-icon">{(kind==='stocks'?id:trades[0].name.split(' ').map(n=>n[0]).join('')).slice(0,4)}</span><span className="rank-name"><strong>{kind==='stocks'?id:trades[0].name}</strong><small>{kind==='stocks'?trades[0].company:trades[0].chamber+' · '+trades[0].state}</small></span><span className="rank-count">{number(trades.length)}<small>trades</small></span></a>)}</div>
+const purchase=(row:Trade)=>row.action==='Purchase'
+
+function estimatedVolume(rows:Trade[]) {
+  const amounts=values(rows,row=>row.midpoint)
+  return amounts.length?amounts.reduce((sum,value)=>sum+value,0):rows.length?null:0
+}
+
+function twoMonthsBefore(today:string) {
+  const date=new Date(today+'T00:00:00Z')
+  const day=date.getUTCDate()
+  date.setUTCDate(1)
+  date.setUTCMonth(date.getUTCMonth()-2)
+  const lastDay=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,0)).getUTCDate()
+  date.setUTCDate(Math.min(day,lastDay))
+  return date.toISOString().slice(0,10)
+}
+
+function memberActivity(rows:Trade[],today:string) {
+  const buys=rows.filter(row=>purchase(row)&&row.asset==='ST')
+  return {
+    monthGain:average(values(buys,row=>row.horizons['21']?.value)),
+    yearGain:average(values(buys,row=>row.horizons['252']?.value)),
+    monthTrades:rows.filter(row=>row.trade.startsWith(today.slice(0,7))&&row.trade<=today).length
+  }
+}
+type MemberActivity=ReturnType<typeof memberActivity>
+function activityColumns<T>(activity:(row:T)=>MemberActivity|undefined):Column<T>[] {
+  return [
+    {id:'monthGain',label:'1-month gain',value:row=>activity(row)?.monthGain??null,render:row=><Change value={activity(row)?.monthGain}/>},
+    {id:'yearGain',label:'1-year gain',value:row=>activity(row)?.yearGain??null,render:row=><Change value={activity(row)?.yearGain}/>},
+    {id:'monthTrades',label:'Trades this month',value:row=>activity(row)?.monthTrades??null}
+  ]
+}
+const gainMethod='Gains average purchase returns at 21 and 252 trading sessions after disclosure. Trades this month counts executions in the current calendar month.'
+
+function StockRanking({rows,title}:{rows:Trade[];title:string}) {
+  const stocks=[...groups(rows.filter(row=>row.ticker&&row.asset==='ST'),row=>row.ticker!).entries()]
+    .map(([ticker,items])=>({ticker,count:items.length,volume:estimatedVolume(items)}))
+  return <Panel title={title} description="Last two months by execution date · estimated USD volume">
+    <Table rows={stocks} rowKey={row=>row.ticker} defaultSort="count" limit={6} columns={[
+      {id:'ticker',label:'Ticker',value:row=>row.ticker,render:row=><a href={href('stocks',row.ticker)}>{row.ticker}</a>},
+      {id:'count',label:'Trades',value:row=>row.count},
+      {id:'volume',label:'Estimated total',value:row=>row.volume,render:row=>currency(row.volume)}
+    ]}/>
+  </Panel>
 }
 export function Overview({data,today}:{data:Snapshot;today:string}) {
   const [period,setPeriod]=useState('All')
-  const [type,setType]=useState('Purchases')
   const strategy=useMemo(()=>{
     if(data.mode!=='observed'||!data.prices.SPY||Object.keys(data.prices.SPY).length<2) return null
     try{return simulate(data,standardStrategy(data,today))}catch{return null}
@@ -39,7 +81,14 @@ export function Overview({data,today}:{data:Snapshot;today:string}) {
   const newPublic=trades.filter(row=>row.publication&&row.publication.includes('T')&&Date.now()-Date.parse(row.publication)>=0&&Date.now()-Date.parse(row.publication)<86_400_000)
   const knownPublication=trades.some(row=>row.publication)
   const filed=trades.filter(row=>recent(row.filed,today,7))
-  const totals=trades.reduce((sum,row)=>sum+(row.midpoint??0),0)
+  const purchases=trades.filter(purchase), sales=trades.filter(sale)
+  const cutoff=twoMonthsBefore(today)
+  const inStockWindow=(row:Trade)=>row.trade>=cutoff&&row.trade<=today
+  const members=[...groups(trades,row=>row.member)].map(([id,rows])=>({id,name:rows[0].name,total:rows.length,activity:memberActivity(rows,today)}))
+  const stats=new Map(members.map(member=>[member.id,member.activity]))
+  const compact=tradeColumns(false).filter(column=>column.id!=='action')
+  const filingColumns=[...compact.slice(0,2),...activityColumns<Trade>(row=>stats.get(row.member)),...compact.slice(2)]
+  const priceNote=data.pricing==='Unconfigured'?' Price history is unconfigured (—).':''
   const series=monthly(trades.filter(row=>period==='All'||days(row.trade,today)<Number(period)))
   return <>
     <div className="page-title"><div><div className="eyebrow"><Radio size={13}/> CONGRESSIONAL MARKET INTELLIGENCE</div><h1>Market Overview</h1><p>Track disclosed trades, filing speed and market performance across Congress.</p></div><Status data={data}/></div>
@@ -49,21 +98,30 @@ export function Overview({data,today}:{data:Snapshot;today:string}) {
       <Metric label="Members tracked" value={number(new Set(trades.map(r=>r.member)).size)} detail={[...new Set(trades.map(r=>r.chamber))].sort().join(" and ") || "Awaiting imported filings"} icon={<Users size={16}/>}/>
       <Metric label="Active members" value={number(new Set(active.map(r=>r.member)).size)} detail="Executed in the last 30 days" icon={<Activity size={16}/>}/>
       <Metric label="Total transactions" value={number(trades.length)} detail={number(active.length)+' executed in 30 days'} icon={<Layers3 size={16}/>}/>
-      <Metric label="Estimated volume" value={trades.length?currency(totals):'—'} detail="Sum of reported range midpoints" icon={<ChartNoAxesCombined size={16}/>}/>
+      <Metric label="Estimated buy volume" value={trades.length?currency(estimatedVolume(purchases)):'—'} detail="Reported purchase range midpoints" icon={<ChartNoAxesCombined size={16}/>}/>
+      <Metric label="Estimated sell volume" value={trades.length?currency(estimatedVolume(sales)):'—'} detail="Reported sale range midpoints" icon={<ChartNoAxesCombined size={16}/>}/>
       <Metric label="Average filing delay" value={trades.length?number(average(trades.map(r=>r.delay)),1)+'d':'—'} detail="Execution → official filing" icon={<Clock3 size={16}/>}/>
       <Metric label="Public in 24 hours" value={trades.some(r=>r.publication?.includes('T'))?number(newPublic.length):'—'} detail="Verified publication timestamps" icon={<Radio size={16}/>}/>
       <Metric label="Purchases filed" value={number(filed.filter(r=>r.action==='Purchase').length)} detail={knownPublication?'Official filings · last 7 days':'Last 7 days by filing date'} icon={<TrendingUp size={16}/>}/>
       <Metric label="Sales filed" value={number(filed.filter(sale).length)} detail="Last 7 days by filing date" icon={<CalendarDays size={16}/>}/>
     </div>
-    <div className="dashboard-grid">
-      <Panel title="Congressional activity" description="Monthly purchases and sales by execution date" action={<div className="segments">{[['90','90D'],['180','6M'],['365','1Y'],['All','All']].map(([value,label])=><button key={value} className={period===value?'selected':''} onClick={()=>setPeriod(value)}>{label}</button>)}</div>}><Chart data={series} series={activitySeries}/></Panel>
-      <Panel title="Most traded stocks" description="Frequency across imported filings" action={<select aria-label="Stock ranking action" value={type} onChange={e=>setType(e.target.value)}><option>Purchases</option><option>Sales</option></select>}><Ranking rows={trades.filter(r=>type==='Sales'?sale(r):r.action==='Purchase')} kind="stocks"/></Panel>
-    </div>
-    <Panel title="Recent filings" description="Official filing dates and original transaction dates" action={<a className="button" href={href('feed')}>View trade feed <ArrowRight size={15}/></a>}><Table rows={trades} columns={tradeColumns(false)} rowKey={r=>r.id} limit={7} defaultSort="filed"/></Panel>
+    <Panel title="Congressional activity" description="Monthly purchases and sales by execution date" action={<div className="segments">{[['90','90D'],['180','6M'],['365','1Y'],['All','All']].map(([value,label])=><button key={value} className={period===value?'selected':''} onClick={()=>setPeriod(value)}>{label}</button>)}</div>}><Chart data={series} series={activitySeries}/></Panel>
     <div className="dashboard-grid equal">
-      <Panel title="Estimated monthly volume" description="Reported transaction-range midpoints by execution month"><Chart data={series} series={[{key:'Volume',color:violet}]} format={v=>v>=1e6?'$'+number(v/1e6,1)+'M':v>=1000?'$'+number(v/1000)+'K':currency(v)}/></Panel>
+      <StockRanking title="Most purchased stocks" rows={purchases.filter(inStockWindow)}/>
+      <StockRanking title="Most sold stocks" rows={sales.filter(inStockWindow)}/>
+    </div>
+    <Panel title="Recent purchase filings" description={gainMethod+priceNote} action={<a className="button" href={href('feed')}>View trade feed <ArrowRight size={15}/></a>}><Table rows={purchases} columns={filingColumns} rowKey={r=>r.id} limit={7} defaultSort="filed"/></Panel>
+    <Panel title="Recent sale filings" description={gainMethod+priceNote}><Table rows={sales} columns={filingColumns} rowKey={r=>r.id} limit={7} defaultSort="filed"/></Panel>
+    <div className="dashboard-grid equal">
+      <Panel title="Estimated monthly volume" description="Reported purchase and sale range midpoints by execution month"><Chart data={series} series={[{key:'Buy volume',color:green},{key:'Sell volume',color:coral}]} format={v=>v>=1e6?'$'+number(v/1e6,1)+'M':v>=1000?'$'+number(v/1000)+'K':currency(v)}/></Panel>
       <Panel title="Filing speed" description="Calendar days between execution and official filing"><Chart data={trades.length?delayChart(trades):[]} series={[{key:'Filings',color:colors.blue}]}/></Panel>
-      <Panel title="Most active members"><Ranking rows={trades} kind="members"/></Panel>
+      <Panel title="Most active members" description={gainMethod+priceNote}>
+        <Table rows={members} rowKey={member=>member.id} defaultSort="total" limit={6} columns={[
+          {id:'member',label:'Member',value:member=>member.name,render:member=><a href={href('members',member.id)}>{member.name}</a>},
+          ...activityColumns<(typeof members)[number]>(member=>member.activity),
+          {id:'total',label:'Total trades',value:member=>member.total}
+         ]}/>
+      </Panel>
       <Panel title="Strategy performance" description="Default strategy · 7-day signal limit · 21-session hold" action={<a className="button" href={href('backtest')}>Backtester <ArrowRight size={15}/></a>}>{strategy?<Chart data={strategy.curve} series={[{key:'Strategy',color:green,kind:'line'},{key:'Benchmark',color:violet,kind:'line'}]} format={value=>currency(value)}/>:<Empty>Adjusted price history and observed availability are required to compare strategies.</Empty>}</Panel>
     </div>
   </>

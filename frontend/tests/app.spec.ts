@@ -88,3 +88,22 @@ test('mobile search and navigation',async({page})=>{
   const horizontal=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth)
   expect(horizontal).toBe(false)
 })
+
+test('dashboard separates buys and sales and shows the same member activity in both filing tables',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-01-20T18:00:00Z'))
+  const buy={...testTrade,horizons:{'21':{date:'2026-01-19',value:5,excess:4},'252':{date:'2026-01-19',value:20,excess:19}}}
+  await page.route('**/data/snapshot.json',route=>route.fulfill({json:{...snapshot,trades:[
+    buy,{...testTrade,id:'sale',ticker:'SELL',action:'Partial Sale',midpoint:9000},
+    {...testTrade,id:'old',ticker:'OLD',trade:'2025-10-01'}
+  ]}}))
+  await page.goto('/')
+  const panel=(name:string)=>page.locator('section').filter({has:page.getByRole('heading',{name,exact:true})})
+  await expect(panel('Most purchased stocks').getByText('TST',{exact:true})).toBeVisible()
+  await expect(panel('Most purchased stocks').getByText('OLD',{exact:true})).toHaveCount(0)
+  await expect(panel('Most sold stocks').getByText('$9,000',{exact:true})).toBeVisible()
+  for(const title of ['Recent purchase filings','Recent sale filings','Most active members']){
+    await expect(panel(title).getByText('+5%',{exact:true}).first()).toBeVisible()
+    await expect(panel(title).getByText('+20%',{exact:true}).first()).toBeVisible()
+    await expect(panel(title).getByRole('cell',{name:'2',exact:true}).first()).toBeVisible()
+  }
+})
