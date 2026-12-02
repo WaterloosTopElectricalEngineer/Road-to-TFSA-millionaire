@@ -61,23 +61,45 @@ def metrics(trade, prices, sessions, mode):
     return result
 
 
-def dashboard_gains(trade, prices, sessions):
-    """Estimate fixed-horizon gains using the filing date when publication is unknown."""
-    bars = prices.get(trade['ticker'], {})
-    if trade['action'] != 'Purchase' or trade['asset'] != 'ST' or not bars:
-        return {}
+def dashboard_gains(trade, prices, sessions, previous=None):
+    """Retain completed returns and extend them across overlapping free price windows."""
+    if trade['action'] != 'Purchase' or trade['asset'] != 'ST':
+        return {}, None
     available = eastern_day(trade['publication']) if trade['publication'] else trade['filed']
-    if not sessions or available < sessions[0]:
-        return {}
+    previous = previous or {}
+    checkpoint = previous.get('dashboardGainCheckpoint')
+    if checkpoint and checkpoint['available'] != available:
+        checkpoint, previous = None, {}
+    gains = dict(previous.get('dashboardGains', {})) if checkpoint else {}
+    bars = prices.get(trade['ticker'], {})
+    if not sessions or not bars or '252' in gains:
+        return gains, checkpoint
+
     entry = bisect_right(sessions, available)
-    if entry >= len(sessions) or sessions[entry] not in bars:
-        return {}
-    opening = bars[sessions[entry]][0]
-    return {
-        str(horizon): percentage(opening, bars[sessions[entry + horizon]][1])
-        for horizon in (42, 252)
-        if entry + horizon < len(sessions) and sessions[entry + horizon] in bars
-    }
+    if available >= sessions[0] and entry < len(sessions) and sessions[entry] in bars:
+        anchor = entry
+        elapsed = 0
+        base = bars[sessions[entry]][0]
+        factor = 1.0
+    elif checkpoint and checkpoint['date'] in bars:
+        anchor = bisect_right(sessions, checkpoint['date']) - 1
+        if anchor < 0 or sessions[anchor] != checkpoint['date']:
+            return gains, checkpoint
+        elapsed = checkpoint['sessions']
+        base = bars[checkpoint['date']][1]
+        factor = 1 + gains[str(elapsed)] / 100
+    else:
+        return gains, checkpoint
+
+    for horizon in range(42, 253, 21):
+        target = anchor + horizon - elapsed
+        if horizon <= elapsed or target >= len(sessions) or sessions[target] not in bars:
+            continue
+        close = bars[sessions[target]][1]
+        gains[str(horizon)] = percentage(base, factor * close)
+        if not checkpoint or horizon >= checkpoint['sessions']:
+            checkpoint = {'available': available, 'date': sessions[target], 'sessions': horizon}
+    return gains, checkpoint
 
 
 def member_stats(rows, asof, start):

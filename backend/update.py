@@ -134,17 +134,20 @@ def update(args):
         market_key = os.environ.get('MARKETPARQUET_API_KEY')
         market_metadata = None
         gains_by_id = {}
+        prior_trades = {row['id']: row for row in (previous or {}).get('trades', [])}
         if market_key:
-            if previous and (previous.get('dashboardPricing') or {}).get('checked') == asof:
+            if previous and (previous.get('dashboardPricing') or {}).get('checked') == asof and previous['dashboardPricing'].get('version') == 2:
                 market_metadata = previous['dashboardPricing']
-                gains_by_id = {row['id']: row.get('dashboardGains', {}) for row in previous['trades']}
+                gains_by_id = {key: (row.get('dashboardGains', {}), row.get('dashboardGainCheckpoint'))
+                               for key, row in prior_trades.items()}
             else:
                 market_prices = free_prices(asof, market_key, {row['ticker'] for row in rows
                                                   if row['asset'] == 'ST' and row['ticker']})
                 market_sessions = sorted(market_prices['SPY'])
-                market_metadata = {'source': 'MarketParquet', 'checked': asof,
+                market_metadata = {'source': 'MarketParquet', 'checked': asof, 'version': 2,
                                    'start': market_sessions[0], 'end': market_sessions[-1]}
-                gains_by_id = {row['id']: dashboard_gains(row, market_prices, market_sessions) for row in rows}
+                gains_by_id = {row['id']: dashboard_gains(row, market_prices, market_sessions, prior_trades.get(row['id']))
+                               for row in rows}
         filing_start = min(row['filed'] for row in rows)
         data = dict(status='partial' if failures else 'ok', error=None, attempted=now, updated=now, asof=asof,
                     provider=provider, sourceGenerated=generated, sourceChecked=last_check, pricing=source, priceChecked=price_checked, filingStart=filing_start, pricingDate=sessions[-1] if sessions else None,
@@ -152,7 +155,8 @@ def update(args):
                     dashboardPricing=market_metadata, coverage=[min(row['trade'] for row in rows), max(row['trade'] for row in rows)], prices=prices,
                     history=[{**row, **metrics(row, prices, sessions, args.availability)} for row in history],
                     trades=[{**row, **metrics(row, prices, sessions, args.availability),
-                             'dashboardGains': gains_by_id.get(row['id'], {}),
+                             'dashboardGains': gains_by_id.get(row['id'], ({}, None))[0],
+                             'dashboardGainCheckpoint': gains_by_id.get(row['id'], ({}, None))[1],
                              'amendment': 'replacement' if row['filingId'] in replacements.values() else row['amendment']}
                             for row in rows])
         write(args.output, data)

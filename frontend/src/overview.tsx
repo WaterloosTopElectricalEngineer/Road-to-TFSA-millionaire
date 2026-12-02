@@ -44,9 +44,13 @@ function twoMonthsBefore(today:string) {
 
 function memberActivity(rows:Trade[],today:string,filingEstimates:boolean) {
   const buys=rows.filter(row=>purchase(row)&&row.asset==='ST')
+  const gain=(sessions:number)=>average(values(buys,row=>filingEstimates
+    ?row.dashboardGains?.[sessions]:row.horizons[sessions]?.value))
+  const periods=filingEstimates?[252,231,210,189,168,147,126,105,84,63]:[252,126,63]
+  const longest=periods.map(sessions=>({months:sessions/21,value:gain(sessions)})).find(period=>period.value!==null)
   return {
-    twoMonthGain:average(values(buys,row=>filingEstimates?row.dashboardGains?.['42']:row.horizons['42']?.value)),
-    yearGain:average(values(buys,row=>filingEstimates?row.dashboardGains?.['252']:row.horizons['252']?.value)),
+    twoMonthGain:gain(42),
+    longest,
     monthTrades:rows.filter(row=>row.trade.startsWith(today.slice(0,7))&&row.trade<=today).length
   }
 }
@@ -54,11 +58,14 @@ type MemberActivity=ReturnType<typeof memberActivity>
 function activityColumns<T>(activity:(row:T)=>MemberActivity|undefined):Column<T>[] {
   return [
     {id:'twoMonthGain',label:'2-month gain',value:row=>activity(row)?.twoMonthGain??null,render:row=><Change value={activity(row)?.twoMonthGain}/>},
-    {id:'yearGain',label:'1-year gain',value:row=>activity(row)?.yearGain??null,render:row=><Change value={activity(row)?.yearGain}/>},
+    {id:'longestGain',label:'Longest gain',value:row=>activity(row)?.longest?.value??null,render:row=>{
+      const period=activity(row)?.longest
+      return <><Change value={period?.value}/>{period&&<small> · {period.months===12?'1 year':period.months+' months'}</small>}</>
+    }},
     {id:'monthTrades',label:'Trades this month',value:row=>activity(row)?.monthTrades??null}
   ]
 }
-const gainMethod='Gains average purchase returns at 42 and 252 trading sessions after disclosure. Trades this month counts executions in the current calendar month.'
+const gainMethod='Gains average purchase returns at 42 trading sessions and the longest completed period up to 252 sessions after disclosure. Trades this month counts executions in the current calendar month.'
 
 function StockRanking({rows,title}:{rows:Trade[];title:string}) {
   const stocks=[...groups(rows.filter(row=>row.ticker&&row.asset==='ST'),row=>row.ticker!).entries()]
@@ -89,7 +96,7 @@ export function Overview({data,today}:{data:Snapshot;today:string}) {
   const stats=new Map(members.map(member=>[member.id,member.activity]))
   const compact=tradeColumns(false).filter(column=>column.id!=='action')
   const filingColumns=[...compact.slice(0,2),...activityColumns<Trade>(row=>stats.get(row.member)),...compact.slice(2)]
-  const gainDescription=marketPricing?'Estimated gains over 42 and 252 sessions from the next market open after publication, using the filing date when publication is unknown. Trades this month counts executions in the current calendar month.':gainMethod
+  const gainDescription=marketPricing?'Estimated gains over 42 sessions and the longest completed period per member, up to 252 sessions from the next market open after publication, using the filing date when publication is unknown. Trades this month counts executions in the current calendar month.':gainMethod
   const priceNote=marketPricing?' A dash means there are no completed, price-supported returns.':!data.prices.SPY?' Historical stock prices are unavailable (—).':' A dash means there are no completed, price-supported returns.'
   const series=monthly(trades.filter(row=>period==='All'||days(row.trade,today)<Number(period)))
   return <>
