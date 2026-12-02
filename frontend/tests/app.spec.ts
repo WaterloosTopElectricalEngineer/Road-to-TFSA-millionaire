@@ -79,6 +79,7 @@ test('mobile search and navigation',async({page})=>{
   await expect(page.getByRole('heading',{name:'Market Overview'})).toBeVisible()
   await page.getByRole('button',{name:'Open navigation'}).click()
   await page.getByRole('link',{name:'Stock Intelligence'}).click()
+  await expect(page.getByRole('heading',{name:'Stock Intelligence',exact:true})).toBeVisible()
   const search=page.getByRole('combobox',{name:'Global search'})
   await search.fill('TST')
   await search.press('ArrowDown')
