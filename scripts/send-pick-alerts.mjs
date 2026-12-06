@@ -4,7 +4,6 @@ import {rankPicks} from '../frontend/src/pick-ranking.ts'
 const LIVE = 'https://waterloostopelectricalengineer.github.io/Road-to-TFSA-millionaire/'
 const DIRECTORY = 'frontend/public/data'
 const STATE = 'data/cache/pick-alerts.json'
-const MIN_SCORE = 30
 const MAX_PER_RUN = 5
 
 async function read(path){
@@ -45,10 +44,12 @@ async function main(){
     console.log('Skipped Ultimate Picks alerts because at least one snapshot is unavailable')
     return
   }
+  const minScore=Number(process.env.PICKS_MIN_SCORE||0)
+  if(!Number.isInteger(minScore)||minScore<0||minScore>100) throw Error('PICKS_MIN_SCORE must be a whole number from 0 to 100')
   const [congress,contracts,canada,fda,form4]=snapshots
   const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Toronto'})
   const picks=rankPicks(congress,{contracts,canada,fda,form4},today)
-    .filter(pick=>pick.score>=MIN_SCORE&&pick.coverage>=2)
+    .filter(pick=>pick.score>=minScore&&pick.coverage>=2)
   const previous=new Set((await read(STATE))?.notified??[])
   const pending=picks.filter(pick=>!previous.has(pick.ticker)).slice(0,MAX_PER_RUN)
   if(pending.length){

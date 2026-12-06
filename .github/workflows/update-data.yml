@@ -91,6 +91,7 @@ jobs:
         continue-on-error: true
         env:
           PICKS_DISCORD_WEBHOOK: ${{ secrets.PICKS_DISCORD_WEBHOOK }}
+          PICKS_MIN_SCORE: ${{ vars.PICKS_MIN_SCORE }}
           PICKS_TEST_ALERT: ${{ inputs.test_pick_alert }}
         run: node scripts/send-pick-alerts.mjs
       - uses: actions/cache/save@v4
