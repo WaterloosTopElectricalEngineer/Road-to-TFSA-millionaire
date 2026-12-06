@@ -7,13 +7,13 @@ import {Field,Heading} from './research'
 import {awardThemes,contractThemes} from './contract-themes'
 import {contractPotential} from './contract-potential'
 
-type Award={
+export type Award={
   id:string;award:string;company:string;parent:string|null;date:string|null;amount:number|null;
   agency:string|null;contractType:string|null;description:string|null;naics:string|null;industry:string|null;
   country?:'Canada';currency?:'CAD';url?:string;exchange?:string|null;reportingPeriod?:string|null;
   size:string;businessCategories:string[];tickers:string[];match:string|null;options:string;optionTickers:string[]
 }
-type ContractSnapshot={
+export type ContractSnapshot={
   updated?:string;start?:string;end?:string;recentLimit?:number;largeLimit?:number;capped?:boolean;error?:string;
   stockSource?:boolean;stockSourceCached?:string|null;optionVenues?:number;optionsSource?:boolean;reviewed?:number;awards?:Award[]
 }
@@ -22,7 +22,7 @@ const initial={country:'',theme:'',query:'',from:'',to:'',options:'',size:'',ind
 
 type RankedAward=Award&{themes:ReturnType<typeof awardThemes>;score:ReturnType<typeof contractPotential>}
 const countryName=(row:Award)=>row.country??'United States'
-const companyKey=(row:Award)=>(row.country?'ca:':'')+row.company.trim().toLocaleLowerCase('en-US')
+export const companyKey=(row:Award)=>(row.country?'ca:':'')+row.company.trim().toLocaleLowerCase('en-US')
 const awardMoney=(value:number|null,canadian:boolean)=>value==null?'—':currency(value,2)+(canadian?' CAD':'')
 const officialUrl=(row:Award)=>row.country&&row.url?.startsWith('https://search.open.canada.ca/contracts/record/')
   ?row.url:'https://www.usaspending.gov/award/'+encodeURIComponent(row.id)

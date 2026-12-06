@@ -1,17 +1,18 @@
 import {useEffect,useState} from 'react'
 import {ExternalLink} from 'lucide-react'
-import {Empty,Panel,Table} from './components'
+import {Change,Empty,Panel,Table} from './components'
+import type {ApprovalReturn} from './model'
 import type {Column} from './components'
 import {currency,href,number,torontoTime} from './model'
 import {Field,Heading} from './research'
 
 type Owner={name:string;role:string}
 type Product={brand_name?:string;dosage_form?:string;route?:string;marketing_status?:string;active_ingredients?:{name:string;strength:string}[]}
-type MarketEvent={id:string;company:string;ticker:string;date:string;title:string;url:string;
+export type MarketEvent={id:string;company:string;ticker:string;date:string;title:string;url:string;
   kind?:string;application?:string;classification?:string;products?:Product[];indication?:string;
   filed?:string;owners?:Owner[];shares?:number|null;price?:number|null;amount?:number|null;following?:number|null;
   ownership?:string;notes?:string[];remarks?:string;nature?:string;accession?:string}
-type MarketSnapshot={updated?:string;error?:string;from?:string;provider?:string;indexed?:number;scanned?:number;items?:MarketEvent[]}
+export type MarketSnapshot={updated?:string;error?:string;from?:string;provider?:string;indexed?:number;scanned?:number;items?:MarketEvent[]}
 export type EventFeed='fda'|'form4'
 
 const money=(value?:number|null)=>currency(value,2)
@@ -23,7 +24,7 @@ function SourceLink({event,feed}:{event:MarketEvent;feed:EventFeed}){
   return <a className="button" href={url} target="_blank" rel="noreferrer">{feed==='fda'?'FDA application':'SEC filing'} <ExternalLink size={14}/></a>
 }
 
-function EventDetails({event,feed}:{event:MarketEvent;feed:EventFeed}){
+function EventDetails({event,feed,moves}:{event:MarketEvent;feed:EventFeed;moves:ApprovalReturn[]}){
   const isFda=feed==='fda'
   const facts=isFda?[
     ['Approval date',event.date],['Application',event.application],['Approval type',event.kind],['Submission class',event.classification]
@@ -38,6 +39,9 @@ function EventDetails({event,feed}:{event:MarketEvent;feed:EventFeed}){
       <dl className="details">{facts.map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value||'—'}</dd></div>)}</dl>
     </Panel>
     {isFda?<>
+      <Panel title="Stock change since approval" description="Split-adjusted close on or after approval to the latest covered market close.">
+        {moves.length?<div className="copy">{moves.map(move=><p key={move.ticker}><strong>{move.ticker} <Change value={move.value}/></strong><br/>{move.start} to {move.end}</p>)}</div>:<Empty>Price history is unavailable for this approval and ticker.</Empty>}
+      </Panel>
       <Panel title="Approved products">
         {event.products?.length?<div className="copy">{event.products.map((product,index)=><p key={index}><strong>{product.brand_name??event.title}</strong><br/>{product.active_ingredients?.map(ingredient=>ingredient.name+' '+ingredient.strength).join(' · ')}<br/>{[product.dosage_form,product.route,product.marketing_status].filter(Boolean).join(' · ')}</p>)}</div>:<Empty>Product details are unavailable.</Empty>}
       </Panel>
@@ -55,7 +59,7 @@ function EventDetails({event,feed}:{event:MarketEvent;feed:EventFeed}){
   </>
 }
 
-export function MarketEvents({feed,id}:{feed:EventFeed;id?:string}){
+export function MarketEvents({feed,id,returns}:{feed:EventFeed;id?:string;returns?:Record<string,ApprovalReturn[]>}){
   const [data,setData]=useState<MarketSnapshot>()
   const [error,setError]=useState('')
   const [query,setQuery]=useState('')
@@ -76,22 +80,27 @@ export function MarketEvents({feed,id}:{feed:EventFeed;id?:string}){
   const items=data?.items??[]
   if(id){
     const event=items.find(row=>row.id===id)
-    return event?<EventDetails event={event} feed={feed}/>:<><Heading title={title} description={error||'Approval and filing research.'} action={<a className="button" href={href(feed)}>Back to list</a>}/><Empty>{!data&&!error?'Loading details…':'This record is outside the current snapshot.'}</Empty></>
+    return event?<EventDetails event={event} feed={feed} moves={returns?.[event.id]??[]}/>:<><Heading title={title} description={error||'Approval and filing research.'} action={<a className="button" href={href(feed)}>Back to list</a>}/><Empty>{!data&&!error?'Loading details…':'This record is outside the current snapshot.'}</Empty></>
   }
   const search=query.trim().toLowerCase()
   const rows=items.filter(event=>(!start||event.date>=start)&&(!end||event.date<=end)&&
     (!search||[event.company,event.ticker,event.title,participants(event,'name'),participants(event,'role')].some(value=>value?.toLowerCase().includes(search))))
+  const company:Column<MarketEvent>={id:'company',label:'Company',value:row=>row.company,render:row=><a href={href(feed,row.id)}>{row.company}</a>}
+  const security:Column<MarketEvent>={id:'title',label:isFda?'Product':'Security',value:row=>row.title,render:row=><a href={href(feed,row.id)}>{row.title}</a>}
   const columns:Column<MarketEvent>[]=[
     {id:'date',label:isFda?'Approval date':'Purchase date',value:row=>row.date},
     {id:'ticker',label:'Ticker',value:row=>row.ticker},
-    {id:'company',label:'Company',value:row=>row.company,render:row=><a href={href(feed,row.id)}>{row.company}</a>},
-    {id:'title',label:isFda?'Product':'Security',value:row=>row.title,render:row=><a href={href(feed,row.id)}>{row.title}</a>},
-    ...(isFda?[{id:'kind',label:'Approval type',value:(row:MarketEvent)=>row.kind??null}]:[
-      {id:'owner',label:'Buyer or reporting owner',value:(row:MarketEvent)=>participants(row,'name')},
+    ...(isFda?[company,security,
+      {id:'kind',label:'Approval type',value:(row:MarketEvent)=>row.kind??null},
+      {id:'change',label:'Stock change since approval',value:(row:MarketEvent)=>returns?.[row.id]?.[0]?.value??null,
+        render:(row:MarketEvent)=>returns?.[row.id]?.length
+          ?<div className="table-primary">{returns[row.id].map(move=><span key={move.ticker}>{move.ticker} <Change value={move.value}/></span>)}</div>:<Change value={null}/>}
+    ]:[
       {id:'role',label:'Role',value:(row:MarketEvent)=>participants(row,'role')},
       {id:'shares',label:'Shares',value:(row:MarketEvent)=>row.shares??null},
       {id:'amount',label:'Estimated value',value:(row:MarketEvent)=>row.amount??null,render:(row:MarketEvent)=>money(row.amount)},
-      {id:'filed',label:'Filed',value:(row:MarketEvent)=>row.filed??null}
+      {id:'filed',label:'Filed',value:(row:MarketEvent)=>row.filed??null},
+      company,security,{id:'owner',label:'Buyer or reporting owner',value:(row:MarketEvent)=>participants(row,'name')}
     ])
   ]
   return <>
@@ -107,6 +116,6 @@ export function MarketEvents({feed,id}:{feed:EventFeed;id?:string}){
       </div>
       {!data&&!error?<Empty>Loading records…</Empty>:<Table rows={rows} columns={columns} rowKey={row=>row.id} defaultSort="date" limit={20} empty="No records match these filters."/>}
     </Panel>
-    <p className="footnote">{isFda?'Coverage is limited to Drugs@FDA actions in the past 90 days and sponsors that match the SEC ticker directory or a verified parent.':data?.provider==='Tracefour'?'The fallback uses up to 500 recent purchase records from Tracefour’s 14-day EDGAR feed. Open the original filing for full security descriptions and footnotes.':'The feed reviews up to 700 Form 4 filings from the two most recent available daily indexes. It excludes grants, sales, option exercises, derivatives, and amended filings.'}</p>
+    <p className="footnote">{isFda?'Coverage is limited to Drugs@FDA actions in the past 90 days and sponsors that match the SEC ticker directory or a verified parent. Stock change uses split-adjusted closing prices and can be negative.':data?.provider==='Tracefour'?'The fallback uses up to 500 recent purchase records from Tracefour’s 14-day EDGAR feed. Open the original filing for full security descriptions and footnotes.':'The feed reviews up to 700 Form 4 filings from the two most recent available daily indexes. It excludes grants, sales, option exercises, derivatives, and amended filings.'}</p>
   </>
 }

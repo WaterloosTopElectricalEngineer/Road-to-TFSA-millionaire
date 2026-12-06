@@ -1,5 +1,5 @@
 """Aligned price returns and descriptive transaction statistics."""
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 from statistics import mean, median, stdev
@@ -104,6 +104,30 @@ def dashboard_gains(trade, prices, sessions, previous=None):
         if not checkpoint or horizon >= checkpoint['sessions']:
             checkpoint = {'available': available, 'date': sessions[target], 'sessions': horizon}
     return gains, checkpoint, dates
+
+
+def approval_returns(approvals, prices, sessions):
+    """Publish percentage moves only, using comparable adjusted closing prices."""
+    result = {}
+    if not sessions:
+        return result
+    for approval in approvals:
+        signed = approval['date']
+        if signed < sessions[0]:
+            continue
+        index = bisect_left(sessions, signed)
+        if index >= len(sessions) - 1:
+            continue
+        entry, latest = sessions[index], sessions[-1]
+        moves = []
+        for ticker in (value.strip() for value in approval['ticker'].split(',')):
+            bars = prices.get(ticker, {})
+            if entry in bars and latest in bars:
+                moves.append({'ticker': ticker, 'value': percentage(bars[entry][1], bars[latest][1]),
+                              'start': entry, 'end': latest})
+        if moves:
+            result[approval['id']] = moves
+    return result
 
 
 def member_stats(rows, asof, start):

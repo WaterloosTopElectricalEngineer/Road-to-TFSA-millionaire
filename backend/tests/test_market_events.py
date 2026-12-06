@@ -28,3 +28,14 @@ class Form4Tests(unittest.TestCase):
         self.assertEqual(rows[0]['owners'], [{'name': 'Example Buyer', 'role': 'Chief Executive Officer, Director'}])
         self.assertEqual(rows[0]['notes'], ['Reported weighted-average price.'])
         self.assertEqual(purchases(filing, '20260105', 'test', 'test', set()), [])
+
+    def test_fda_return_uses_first_market_close_on_or_after_approval(self):
+        from backend.analytics import approval_returns
+
+        sessions = ['2026-01-02', '2026-01-05', '2026-01-06']
+        approvals = [{'id': 'a', 'ticker': 'MATCH, OTHER', 'date': '2026-01-03'},
+                     {'id': 'b', 'ticker': 'MATCH', 'date': '2026-01-06'}]
+        prices = {'MATCH': {'2026-01-05': (8, 10), '2026-01-06': (11, 12)}}
+        self.assertEqual(approval_returns(approvals, prices, sessions), {
+            'a': [{'ticker': 'MATCH', 'value': 20, 'start': '2026-01-05', 'end': '2026-01-06'}]
+        })

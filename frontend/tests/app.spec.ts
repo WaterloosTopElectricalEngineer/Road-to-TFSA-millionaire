@@ -163,13 +163,19 @@ test('FDA and Form 4 report dates and open source-linked event details',async({p
   const common={company:'Test Listed Corp',ticker:'TST',date:'2026-01-12'}
   await page.route('**/data/fda.json',route=>route.fulfill({json:{items:[{...common,id:'approval',title:'Sample Product',kind:'Original approval',indication:'Sample label text',url:'https://www.accessdata.fda.gov/scripts/cder/daf/test'}]}}))
   await page.route('**/data/form4.json',route=>route.fulfill({json:{items:[{...common,id:'purchase',title:'Common Stock',filed:'2026-01-13',owners:[{name:'Sample Buyer',role:'Director'}],shares:10,amount:500,notes:['Example footnote'],url:'https://www.sec.gov/Archives/edgar/data/123/test.txt'}]}}))
+  await page.route('**/data/snapshot.json',route=>route.fulfill({json:{...snapshot,fdaReturns:{
+    approval:[{ticker:'TST',value:12.5,start:'2026-01-12',end:'2026-01-15'}]
+  }}}))
   await page.goto('/#/fda')
   await expect(page.getByRole('columnheader',{name:'Approval date'})).toBeVisible()
+  await expect(page.getByText('+12.5%',{exact:true})).toBeVisible()
   await page.getByRole('link',{name:'Sample Product'}).click()
   await expect(page.getByText('Sample label text')).toBeVisible()
   await page.getByRole('link',{name:'SEC Form 4',exact:true}).click()
   await expect(page.getByText('Sample Buyer')).toBeVisible()
   await expect(page.getByText('Director',{exact:true})).toBeVisible()
+  const headers=await page.getByRole('columnheader').allTextContents()
+  expect(headers.slice(-3)).toEqual(['Company','Security','Buyer or reporting owner'])
   await page.getByRole('link',{name:'Common Stock'}).click()
   await expect(page.getByText('Example footnote')).toBeVisible()
   await expect(page.getByRole('link',{name:'SEC filing'})).toBeVisible()
@@ -192,4 +198,22 @@ test('Canadian contracts filter and open a CAD company profile',async({page})=>{
   await expect(page.getByText('Canadian federal contract analysis.')).toBeVisible()
   await expect(page.getByText('$100,000.00 CAD',{exact:true}).first()).toBeVisible()
   await expect(page.getByRole('link',{name:'US award'})).toHaveCount(0)
+})
+
+test('Ultimate Picks ranks corroborated tickers and links to each source',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-01-20T18:00:00Z'))
+  const contract={id:'award',award:'award',company:'Test Equity',date:'2026-01-15',amount:10000,tickers:['TST']}
+  const approval={id:'approval',application:'NDA123',company:'Test Equity',ticker:'TST',date:'2026-01-13',title:'Sample product'}
+  const buy={id:'purchase',accession:'0000000000-00-000000',company:'Test Equity',ticker:'TST',date:'2026-01-14',filed:'2026-01-15',owners:[{name:'Test Buyer',role:'Director'}]}
+  await page.route('**/data/contracts.json',route=>route.fulfill({json:{awards:[contract]}}))
+  await page.route('**/data/fda.json',route=>route.fulfill({json:{items:[approval,{...approval,id:'other',ticker:'FDAONLY'}]}}))
+  await page.route('**/data/form4.json',route=>route.fulfill({json:{items:[buy,buy]}}))
+  await page.goto('/#/picks')
+  const ticker=page.getByRole('link',{name:'TST',exact:true})
+  await expect(ticker).toBeVisible()
+  await expect(page.getByText('FDAONLY',{exact:true})).toHaveCount(0)
+  await ticker.click()
+  await expect(page.getByRole('heading',{name:'Score breakdown'})).toBeVisible()
+  await expect(page.getByRole('row').filter({hasText:'Form 4 purchases'}).filter({hasText:'/ 25'}).getByRole('cell',{name:'1',exact:true})).toBeVisible()
+  await expect(page.getByRole('link',{name:'Sample product'})).toHaveAttribute('href','#/fda/approval')
 })

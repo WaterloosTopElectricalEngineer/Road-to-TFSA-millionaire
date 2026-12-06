@@ -45,6 +45,9 @@ jobs:
       - name: Install PDF tooling for direct House collection
         if: vars.DISCLOSURE_SOURCE == 'house'
         run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - name: Refresh FDA approvals
+        continue-on-error: true
+        run: python -m backend.market_events fda
       - name: Fetch, validate and calculate
         id: refresh
         continue-on-error: true
@@ -75,9 +78,6 @@ jobs:
       - name: Refresh Canadian federal contracts
         continue-on-error: true
         run: python -m backend.canadian_contracts
-      - name: Refresh FDA approvals
-        continue-on-error: true
-        run: python -m backend.market_events fda
       - name: Refresh SEC Form 4 purchases
         continue-on-error: true
         run: python -m backend.market_events form4

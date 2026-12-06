@@ -11,7 +11,9 @@ export type Trade = {
   horizons:Record<string,Horizon>;
 }
 export type Prices = Record<string, Record<string,[number,number]>>
+export type ApprovalReturn={ticker:string;value:number;start:string;end:string}
 export type Snapshot = {
+  fdaReturns?:Record<string,ApprovalReturn[]>;
   dashboardPricing?:{source:string;checked:string;start:string;end:string}|null;
   status:string; error?:string; attempted?:string; updated:string|null; asof?:string; provider?:string; sourceGenerated?:string; sourceChecked?:string;
   pricing?:string; filingStart?:string; pricingDate?:string; mode?:string; years?:number[]; limit?:number; reviewed?:number; failed?:number;

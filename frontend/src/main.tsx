@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {Activity, BookOpen, BriefcaseBusiness, ChartNoAxesCombined, ChevronRight, CircleHelp, FlaskConical, LayoutDashboard, Menu, Pill, FileText, Radio, Search, Settings, Star, Users, X} from 'lucide-react'
+import {Activity, BookOpen, BriefcaseBusiness, ChartNoAxesCombined, ChevronRight, CircleHelp, FlaskConical, LayoutDashboard, Menu, Pill, FileText, Radio, Search, Settings, Star, Trophy, Users, X} from 'lucide-react'
 import {torontoTime,empty,href,number} from './model'
 import type {Snapshot} from './model'
 import {Empty,Panel,useStored} from './components'
@@ -10,10 +10,11 @@ import {Feed,Heading,Profile,Screener,Stock,TradeDetail,Watchlist} from './resea
 import type {Watch} from './research'
 import {Contracts} from './contracts'
 import {MarketEvents} from './market-events'
+import {UltimatePicks} from './picks'
 import './style.css'
 
 const nav=[
-  ['overview','Overview',LayoutDashboard],['contracts','Government Contracts',BriefcaseBusiness],
+  ['overview','Overview',LayoutDashboard],['picks','The Ultimate Picks',Trophy],['contracts','Government Contracts',BriefcaseBusiness],
   ['fda','FDA Approvals',Pill],['form4','SEC Form 4',FileText],
   ['screener','Congressional Traders',Users],['feed','Recent Trades',Radio],
   ['stocks','Stock Intelligence',ChartNoAxesCombined],['backtest','Backtester',FlaskConical],['watchlist','Watchlist',Star],
@@ -84,7 +85,8 @@ function App() {
   const toggle=(kind:keyof Watch,id:string)=>setWatch(previous=>({...previous,[kind]:previous[kind].includes(id)?previous[kind].filter(x=>x!==id):[...previous[kind],id]}))
   let page
   switch(route.page){
-    case 'fda': page=<MarketEvents feed="fda" id={route.id}/>;break
+    case 'picks': page=<UltimatePicks data={data} today={today} id={route.id}/>;break
+    case 'fda': page=<MarketEvents feed="fda" id={route.id} returns={data.fdaReturns}/>;break
     case 'form4': page=<MarketEvents feed="form4" id={route.id}/>;break
     case 'contracts': page=<Contracts company={route.id}/>;break
     case 'screener': page=<Screener data={data} today={today} savedName={route.id}/>;break
