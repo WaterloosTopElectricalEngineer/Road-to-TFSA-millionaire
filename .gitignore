@@ -9,3 +9,6 @@ frontend/public/data/snapshot.json
 data/
 
 frontend/public/data/contracts.json
+
+frontend/public/data/fda.json
+frontend/public/data/form4.json

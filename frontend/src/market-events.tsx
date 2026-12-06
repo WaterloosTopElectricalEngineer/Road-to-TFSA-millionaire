@@ -1,0 +1,111 @@
+import {useEffect,useState} from 'react'
+import {ExternalLink} from 'lucide-react'
+import {Empty,Panel,Table} from './components'
+import type {Column} from './components'
+import {currency,href,number,torontoTime} from './model'
+import {Field,Heading} from './research'
+
+type Owner={name:string;role:string}
+type Product={brand_name?:string;dosage_form?:string;route?:string;marketing_status?:string;active_ingredients?:{name:string;strength:string}[]}
+type MarketEvent={id:string;company:string;ticker:string;date:string;title:string;url:string;
+  kind?:string;application?:string;classification?:string;products?:Product[];indication?:string;
+  filed?:string;owners?:Owner[];shares?:number|null;price?:number|null;amount?:number|null;following?:number|null;
+  ownership?:string;notes?:string[];remarks?:string;nature?:string;accession?:string}
+type MarketSnapshot={updated?:string;error?:string;from?:string;indexed?:number;scanned?:number;items?:MarketEvent[]}
+export type EventFeed='fda'|'form4'
+
+const money=(value?:number|null)=>currency(value,2)
+const participants=(event:MarketEvent,field:keyof Owner)=>event.owners?.map(owner=>owner[field]).join(' · ')??''
+function SourceLink({event,feed}:{event:MarketEvent;feed:EventFeed}){
+  const url=event.url
+  if(feed==='fda'&&!url.startsWith('https://www.accessdata.fda.gov/scripts/cder/daf/')) return null
+  if(feed==='form4'&&!url.startsWith('https://www.sec.gov/Archives/edgar/data/')) return null
+  return <a className="button" href={url} target="_blank" rel="noreferrer">{feed==='fda'?'FDA application':'SEC filing'} <ExternalLink size={14}/></a>
+}
+
+function EventDetails({event,feed}:{event:MarketEvent;feed:EventFeed}){
+  const isFda=feed==='fda'
+  const facts=isFda?[
+    ['Approval date',event.date],['Application',event.application],['Approval type',event.kind],['Submission class',event.classification]
+  ]:[
+    ['Transaction date',event.date],['Filed',event.filed],['Shares bought',number(event.shares,4)],
+    ['Reported price per share',money(event.price)],['Estimated transaction value',money(event.amount)],
+    ['Shares after transaction',number(event.following,4)],['Ownership',event.ownership],['Nature of ownership',event.nature],['Accession',event.accession]
+  ]
+  return <>
+    <Heading title={event.title} description={event.company+' · '+event.ticker} action={<a className="button" href={href(feed)}>Back to {isFda?'approvals':'purchases'}</a>}/>
+    <Panel title={isFda?'Approval details':'Purchase details'} action={<SourceLink event={event} feed={feed}/>}>
+      <dl className="details">{facts.map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value||'—'}</dd></div>)}</dl>
+    </Panel>
+    {isFda?<>
+      <Panel title="Approved products">
+        {event.products?.length?<div className="copy">{event.products.map((product,index)=><p key={index}><strong>{product.brand_name??event.title}</strong><br/>{product.active_ingredients?.map(ingredient=>ingredient.name+' '+ingredient.strength).join(' · ')}<br/>{[product.dosage_form,product.route,product.marketing_status].filter(Boolean).join(' · ')}</p>)}</div>:<Empty>Product details are unavailable.</Empty>}
+      </Panel>
+      <Panel title="Indications and usage in current FDA labeling" description="Current labeling may cover more than the selected approval action.">
+        {event.indication?<div className="copy"><p>{event.indication}</p></div>:<Empty>No label text was found for this application. Consult the FDA application for official approval documents.</Empty>}
+      </Panel>
+    </>:<>
+      <Panel title="Reporting owners and roles" description="Joint filings can identify several reporting owners for one transaction.">
+        <div className="copy">{event.owners?.map((owner,index)=><p key={index}><strong>{owner.name}</strong><br/>{owner.role}</p>)}</div>
+      </Panel>
+      <Panel title="Transaction notes">
+        {event.notes?.length||event.remarks?<div className="copy">{event.notes?.map((note,index)=><p key={index}>{note}</p>)}{event.remarks&&<p>{event.remarks}</p>}</div>:<Empty>No transaction footnotes or filing remarks were reported.</Empty>}
+      </Panel>
+    </>}
+  </>
+}
+
+export function MarketEvents({feed,id}:{feed:EventFeed;id?:string}){
+  const [data,setData]=useState<MarketSnapshot>()
+  const [error,setError]=useState('')
+  const [query,setQuery]=useState('')
+  const [start,setStart]=useState('')
+  const [end,setEnd]=useState('')
+  useEffect(()=>{
+    const controller=new AbortController()
+    fetch(import.meta.env.BASE_URL+'data/'+feed+'.json',{signal:controller.signal,cache:'no-cache'}).then(response=>{
+      if(!response.ok) throw Error('Snapshot unavailable')
+      return response.json() as Promise<MarketSnapshot>
+    }).then(setData).catch(()=>{
+      if(!controller.signal.aborted) setError('The snapshot could not be loaded.')
+    })
+    return ()=>controller.abort()
+  },[feed])
+  const isFda=feed==='fda'
+  const title=isFda?'FDA Approvals':'SEC Form 4'
+  const items=data?.items??[]
+  if(id){
+    const event=items.find(row=>row.id===id)
+    return event?<EventDetails event={event} feed={feed}/>:<><Heading title={title} description={error||'Approval and filing research.'} action={<a className="button" href={href(feed)}>Back to list</a>}/><Empty>{!data&&!error?'Loading details…':'This record is outside the current snapshot.'}</Empty></>
+  }
+  const search=query.trim().toLowerCase()
+  const rows=items.filter(event=>(!start||event.date>=start)&&(!end||event.date<=end)&&
+    (!search||[event.company,event.ticker,event.title,participants(event,'name'),participants(event,'role')].some(value=>value?.toLowerCase().includes(search))))
+  const columns:Column<MarketEvent>[]=[
+    {id:'date',label:isFda?'Approval date':'Purchase date',value:row=>row.date},
+    {id:'ticker',label:'Ticker',value:row=>row.ticker},
+    {id:'company',label:'Company',value:row=>row.company,render:row=><a href={href(feed,row.id)}>{row.company}</a>},
+    {id:'title',label:isFda?'Product':'Security',value:row=>row.title,render:row=><a href={href(feed,row.id)}>{row.title}</a>},
+    ...(isFda?[{id:'kind',label:'Approval type',value:(row:MarketEvent)=>row.kind??null}]:[
+      {id:'owner',label:'Buyer or reporting owner',value:(row:MarketEvent)=>participants(row,'name')},
+      {id:'role',label:'Role',value:(row:MarketEvent)=>participants(row,'role')},
+      {id:'shares',label:'Shares',value:(row:MarketEvent)=>row.shares??null},
+      {id:'amount',label:'Estimated value',value:(row:MarketEvent)=>row.amount??null,render:(row:MarketEvent)=>money(row.amount)},
+      {id:'filed',label:'Filed',value:(row:MarketEvent)=>row.filed??null}
+    ])
+  ]
+  return <>
+    <Heading title={title} description={isFda?'Original drug approvals and efficacy supplements for sponsors matched to a public ticker.':'Reported open-market or private purchases of non-derivative securities by insiders of listed companies.'}/>
+    {(error||data?.error)&&<div className="notice" role="alert">{data?.error??error}</div>}
+    {data?.updated&&<p className="footnote">Refreshed {torontoTime(data.updated)}{data.scanned!==undefined?' · '+number(data.scanned)+' of '+number(data.indexed)+' indexed filings reviewed':''}</p>}
+    <Panel title={isFda?'Approval actions':'Insider purchases'} description={number(rows.length)+' of '+number(items.length)+' records shown'}>
+      <div className="fields">
+        <Field label={isFda?'Company, ticker, or product':'Company, ticker, buyer, or role'}><input value={query} onChange={event=>setQuery(event.target.value)}/></Field>
+        <Field label="Date from"><input type="date" value={start} onChange={event=>setStart(event.target.value)}/></Field>
+        <Field label="Date to"><input type="date" value={end} onChange={event=>setEnd(event.target.value)}/></Field>
+      </div>
+      {!data&&!error?<Empty>Loading records…</Empty>:<Table rows={rows} columns={columns} rowKey={row=>row.id} defaultSort="date" limit={20} empty="No records match these filters."/>}
+    </Panel>
+    <p className="footnote">{isFda?'Coverage is limited to Drugs@FDA actions in the past 90 days and sponsors that match the SEC ticker directory or a verified parent.':'The feed reviews up to 700 Form 4 filings from the two most recent available daily indexes. It excludes grants, sales, option exercises, derivatives, and amended filings.'}</p>
+  </>
+}

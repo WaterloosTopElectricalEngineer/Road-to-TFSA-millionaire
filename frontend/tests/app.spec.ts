@@ -157,3 +157,19 @@ test('contract activity scores sort awards and explain company profiles',async({
   await expect(page.getByText(/2 matching awards · Matched text/)).toBeVisible()
   await expect(page.getByRole('link',{name:'A1',exact:true})).toHaveAttribute('href','https://www.usaspending.gov/award/A1')
 })
+
+test('FDA and Form 4 report dates and open source-linked event details',async({page})=>{
+  const common={company:'Test Listed Corp',ticker:'TST',date:'2026-01-12'}
+  await page.route('**/data/fda.json',route=>route.fulfill({json:{items:[{...common,id:'approval',title:'Sample Product',kind:'Original approval',indication:'Sample label text',url:'https://www.accessdata.fda.gov/scripts/cder/daf/test'}]}}))
+  await page.route('**/data/form4.json',route=>route.fulfill({json:{items:[{...common,id:'purchase',title:'Common Stock',filed:'2026-01-13',owners:[{name:'Sample Buyer',role:'Director'}],shares:10,amount:500,notes:['Example footnote'],url:'https://www.sec.gov/Archives/edgar/data/123/test.txt'}]}}))
+  await page.goto('/#/fda')
+  await expect(page.getByRole('columnheader',{name:'Approval date'})).toBeVisible()
+  await page.getByRole('link',{name:'Sample Product'}).click()
+  await expect(page.getByText('Sample label text')).toBeVisible()
+  await page.getByRole('link',{name:'SEC Form 4',exact:true}).click()
+  await expect(page.getByText('Sample Buyer')).toBeVisible()
+  await expect(page.getByText('Director',{exact:true})).toBeVisible()
+  await page.getByRole('link',{name:'Common Stock'}).click()
+  await expect(page.getByText('Example footnote')).toBeVisible()
+  await expect(page.getByRole('link',{name:'SEC filing'})).toBeVisible()
+})

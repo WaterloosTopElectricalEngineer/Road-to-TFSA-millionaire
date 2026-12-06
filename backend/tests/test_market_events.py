@@ -1,0 +1,30 @@
+import unittest
+
+from backend.market_events import purchases
+
+
+class Form4Tests(unittest.TestCase):
+    def test_purchase_uses_reporting_owner_roles_and_ignores_transaction_grants(self):
+        filing = b'''<ownershipDocument>
+          <issuer><issuerName>Example Corp</issuerName><issuerTradingSymbol>EXMP</issuerTradingSymbol></issuer>
+          <reportingOwner><reportingOwnerId><rptOwnerName>Example Buyer</rptOwnerName></reportingOwnerId>
+          <reportingOwnerRelationship><isOfficer>true</isOfficer><officerTitle>Chief Executive Officer</officerTitle>
+          <isDirector>1</isDirector></reportingOwnerRelationship></reportingOwner>
+          <nonDerivativeTable><nonDerivativeTransaction>
+          <securityTitle><value>Common Stock</value></securityTitle>
+          <transactionDate><value>2026-01-03</value></transactionDate>
+          <transactionCoding><transactionCode>P</transactionCode></transactionCoding>
+          <transactionAmounts><transactionShares><value>10</value></transactionShares>
+          <transactionPricePerShare><value>30</value><footnoteId id="F1"/></transactionPricePerShare>
+          <transactionAcquiredDisposedCode><value>A</value></transactionAcquiredDisposedCode></transactionAmounts>
+          </nonDerivativeTransaction><nonDerivativeTransaction>
+          <transactionCoding><transactionCode>A</transactionCode></transactionCoding>
+          </nonDerivativeTransaction></nonDerivativeTable>
+          <footnotes><footnote id="F1">Reported weighted-average price.</footnote></footnotes>
+        </ownershipDocument>'''
+        rows = purchases(filing, '20260105', 'edgar/data/123/test.txt', 'test', {'EXMP'})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['amount'], 300)
+        self.assertEqual(rows[0]['owners'], [{'name': 'Example Buyer', 'role': 'Chief Executive Officer, Director'}])
+        self.assertEqual(rows[0]['notes'], ['Reported weighted-average price.'])
+        self.assertEqual(purchases(filing, '20260105', 'test', 'test', set()), [])
