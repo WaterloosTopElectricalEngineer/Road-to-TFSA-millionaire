@@ -66,10 +66,12 @@ def market_sources(pool):
     sec = pool.submit(request, 'https://www.sec.gov/files/company_tickers.json',
                       {'User-Agent': 'Road to TFSA Millionaire public research contact: github.com/WaterloosTopElectricalEngineer/Road-to-TFSA-millionaire'})
     venues = [pool.submit(request, f'{CBOE}/{venue}-underlying.csv') for venue in ('cone', 'ctwo', 'opt', 'exo')]
+    cached_date = None
     try:
         stocks = stock_index(json.loads(sec.result()).values())
     except (OSError, TypeError, ValueError, KeyError):
-        stocks = {}
+        backup = json.loads(Path(__file__).with_name('sec_contract_tickers.json').read_text())
+        stocks, cached_date = backup['names'], backup['date']
     listed = set()
     count = 0
     for venue in venues:
@@ -80,7 +82,7 @@ def market_sources(pool):
                 count += 1
         except (OSError, UnicodeError):
             continue
-    return stocks, listed, count
+    return stocks, listed, count, cached_date
 
 
 def enrich(raw, old):
@@ -129,12 +131,12 @@ def main():
         records, capped = government_awards(start, end)
         previous = {row['id']: row for row in old.get('awards', [])}
         with ThreadPoolExecutor(max_workers=6) as pool:
-            stocks, listed, venues = market_sources(pool)
+            stocks, listed, venues, cached_date = market_sources(pool)
             details = pool.map(lambda row: enrich(row, previous.get(row['generated_internal_id'])), records)
             awards = [normalize(row, parent, categories, stocks, listed, venues)
                       for row, (parent, categories) in zip(records, details)]
         output = dict(updated=now.isoformat(), start=start, end=end, capped=capped, recentLimit=RECENT_LIMIT, largeLimit=LARGE_LIMIT,
-                      stockSource=bool(stocks), optionVenues=venues, awards=awards)
+                      stockSource=bool(stocks), stockSourceCached=cached_date, optionVenues=venues, awards=awards)
         print(f'USAspending: {len(awards)} awards, {sum(bool(row["tickers"]) for row in awards)} ticker matches, {venues} options directories.')
     except (OSError, ValueError, KeyError) as error:
         output = {**old, 'error': 'USAspending refresh failed. The last available results are shown.'}

@@ -12,7 +12,7 @@ type Award={
 }
 type ContractSnapshot={
   updated?:string;start?:string;end?:string;recentLimit?:number;largeLimit?:number;capped?:boolean;error?:string;
-  stockSource?:boolean;optionVenues?:number;awards?:Award[]
+  stockSource?:boolean;stockSourceCached?:string|null;optionVenues?:number;awards?:Award[]
 }
 
 const initial={query:'',from:'',to:'',options:'',size:'',industry:'',category:'',contractType:'',minimum:'',maximum:''}
@@ -71,6 +71,7 @@ export function Contracts(){
     {(failed||data?.error)&&<div className="notice" role="alert">{data?.error??'The government contracts snapshot could not be loaded.'}</div>}
     {data?.updated&&<p className="footnote">Refreshed {torontoTime(data.updated)} · {data.start} to {data.end}{data.capped?' · Up to '+number(data.recentLimit)+' newest and '+number(data.largeLimit)+' largest awards':''}</p>}
     {data?.updated&&(!data.stockSource||data.optionVenues!==4)&&<p className="footnote">Market reference data is incomplete. Unconfirmed listings are marked Unknown.</p>}
+    {data?.stockSourceCached&&<p className="footnote">Ticker matches use the SEC directory cached on {data.stockSourceCached}.</p>}
     <Panel title="Federal contract awards" description={number(rows.length)+' of '+number(awards.length)+' imported awards match'} action={<button className="button" onClick={()=>setFilters(initial)}>Reset filters</button>}>
       <div className="fields">
         <Field label="Recipient, ticker, or agency"><input value={filters.query} onChange={e=>setFilters({...filters,query:e.target.value})}/></Field>
