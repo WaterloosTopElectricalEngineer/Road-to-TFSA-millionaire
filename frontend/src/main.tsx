@@ -82,7 +82,7 @@ function App() {
   const toggle=(kind:keyof Watch,id:string)=>setWatch(previous=>({...previous,[kind]:previous[kind].includes(id)?previous[kind].filter(x=>x!==id):[...previous[kind],id]}))
   let page
   switch(route.page){
-    case 'contracts': page=<Contracts/>;break
+    case 'contracts': page=<Contracts company={route.id}/>;break
     case 'screener': page=<Screener data={data} today={today} savedName={route.id}/>;break
     case 'feed': page=<Feed data={data} today={today}/>;break
     case 'members': page=<Profile data={data} id={route.id} today={today} watch={watch} toggle={toggle}/>;break

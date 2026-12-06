@@ -16,8 +16,8 @@ export function Change({value,unit}:{value:number|null|undefined;unit?:string}) 
   return <span className={value==null?'muted':value>0?'positive':value<0?'negative':''}>{percent(value,unit)}</span>
 }
 export type Column<T>={id:string;label:string;value:(row:T)=>number|string|null;render?:(row:T)=>ReactNode}
-export function Table<T>({rows,columns,rowKey,defaultSort,limit=12,empty='No results match these filters.'}:{rows:T[];columns:Column<T>[];rowKey:(row:T)=>string;defaultSort:string;limit?:number;empty?:string}) {
-  const [sort,setSort]=useState({id:defaultSort,desc:true})
+export function Table<T>({rows,columns,rowKey,defaultSort,defaultDescending=true,limit=12,empty='No results match these filters.'}:{rows:T[];columns:Column<T>[];rowKey:(row:T)=>string;defaultSort:string;defaultDescending?:boolean;limit?:number;empty?:string}) {
+  const [sort,setSort]=useState({id:defaultSort,desc:defaultDescending})
   const [page,setPage]=useState(0)
   const column=columns.find(column=>column.id===sort.id)
   const ordered=column?[...rows].sort((a,b)=>{

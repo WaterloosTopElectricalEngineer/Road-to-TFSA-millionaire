@@ -136,3 +136,22 @@ test('government contracts filters combine date, option, size, industry, and obl
   await page.getByLabel('Maximum obligations (USD)').fill('249999')
   await expect(page.getByText('No awards match the selected filters.')).toBeVisible()
 })
+
+
+test('user-ranked industries sort awards and link to evidence-based company profiles',async({page})=>{
+  const basic={parent:null,date:'2026-01-16',options:'Unknown',tickers:[],optionTickers:[],match:null,size:'Small business',industry:'Engineering',businessCategories:['Small Business'],contractType:'DEFINITIVE CONTRACT',agency:'Sample agency'}
+  await page.route('**/data/contracts.json',route=>route.fulfill({json:{awards:[
+    {...basic,id:'B',award:'B',company:'Bridge partner',amount:250000,description:'Bridge construction'},
+    {...basic,id:'A1',award:'A1',company:'Flight partner',amount:200000,description:'Unmanned aircraft procurement'},
+    {...basic,id:'A2',award:'A2',company:'Flight partner',amount:100000,description:'Drone procurement'}
+  ]}}))
+  await page.goto('/#/contracts')
+  await expect(page.getByRole('row').nth(1)).toContainText('Flight partner')
+  await page.getByRole('combobox',{name:'Industry potential'}).selectOption('Military drones and autonomous systems')
+  await expect(page.getByText('2 of 3 imported awards match')).toBeVisible()
+  await page.getByRole('link',{name:'Flight partner',exact:true}).first().click()
+  await expect(page.getByRole('heading',{name:'Flight partner',exact:true})).toBeVisible()
+  await expect(page.getByText('$300,000.00',{exact:true})).toBeVisible()
+  await expect(page.getByText(/2 matching awards · Matched text/)).toBeVisible()
+  await expect(page.getByRole('link',{name:'A1',exact:true})).toHaveAttribute('href','https://www.usaspending.gov/award/A1')
+})
