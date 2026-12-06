@@ -41,6 +41,7 @@ test('excludes same-session and future performance from eligibility',()=>{
 })
 
 test.beforeEach(async({page})=>{
+  await page.route('**/data/canadian-contracts.json',route=>route.fulfill({json:{awards:[]}}))
   await page.route('**/data/snapshot.json',route=>route.fulfill({json:snapshot}))
 })
 
@@ -131,10 +132,10 @@ test('government contracts filters combine date, option, size, industry, and obl
   await page.getByRole('combobox',{name:'Business size'}).selectOption('Small business')
   await page.getByRole('combobox',{name:'NAICS industry'}).selectOption('Engineering')
   await page.getByLabel('Award date from').fill('2026-01-15')
-  await page.getByLabel('Minimum obligations (USD)').fill('200000')
+  await page.getByLabel('Minimum reported amount').fill('200000')
   await expect(page.getByText('1 of 2 awards with public ticker matches shown')).toBeVisible()
   await expect(page.getByRole('link',{name:'TEST',exact:true})).toHaveAttribute('href','https://www.usaspending.gov/award/CONT_TEST')
-  await page.getByLabel('Maximum obligations (USD)').fill('249999')
+  await page.getByLabel('Maximum reported amount').fill('249999')
   await expect(page.getByText('No awards match the selected filters.')).toBeVisible()
 })
 
@@ -172,4 +173,23 @@ test('FDA and Form 4 report dates and open source-linked event details',async({p
   await page.getByRole('link',{name:'Common Stock'}).click()
   await expect(page.getByText('Example footnote')).toBeVisible()
   await expect(page.getByRole('link',{name:'SEC filing'})).toBeVisible()
+})
+
+test('Canadian contracts filter and open a CAD company profile',async({page})=>{
+  const base={id:'US-1',award:'US award',company:'Test Vendor',date:'2026-01-16',amount:100000,options:'Unknown',tickers:['TST'],optionTickers:[],match:'Recipient',size:'Unknown',businessCategories:[],agency:'U.S. agency',description:'Network security'}
+  const source='https://search.open.canada.ca/contracts/record/department%2Caward'
+  await page.route('**/data/contracts.json',route=>route.fulfill({json:{awards:[base]}}))
+  await page.route('**/data/canadian-contracts.json',route=>route.fulfill({json:{awards:[{
+    ...base,id:'CA:award',award:'CA award',country:'Canada',currency:'CAD',url:source,agency:'Canadian agency',
+    options:'Listed on Montréal Exchange',optionTickers:['TST']
+  }]}}))
+  await page.goto('/#/contracts')
+  await expect(page.getByText('2 of 2 awards with public ticker matches shown')).toBeVisible()
+  await page.getByRole('combobox',{name:'Government',exact:true}).selectOption('Canada')
+  await expect(page.getByText('1 of 2 awards with public ticker matches shown')).toBeVisible()
+  await expect(page.getByRole('link',{name:'CA award'})).toHaveAttribute('href',source)
+  await page.getByRole('link',{name:'Test Vendor',exact:true}).click()
+  await expect(page.getByText('Canadian federal contract analysis.')).toBeVisible()
+  await expect(page.getByText('$100,000.00 CAD',{exact:true}).first()).toBeVisible()
+  await expect(page.getByRole('link',{name:'US award'})).toHaveCount(0)
 })
