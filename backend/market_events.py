@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 from xml.etree import ElementTree
+from zoneinfo import ZoneInfo
 
 from .contracts import company_key
 from .providers import request
@@ -216,6 +217,45 @@ def sec_rows(today, public_tickers):
                   key=lambda row: (row['date'], row['filed']), reverse=True), details
 
 
+def tracefour_rows(today, public_tickers):
+    """Use the licensed, normalized EDGAR feed if the SEC archive is unavailable."""
+    since = today - timedelta(days=14)
+    query = urlencode({'since': since.isoformat(), 'direction': 'P', 'limit': 500})
+    data = json.loads(request('https://tracefour.com/v1/filings?' + query))
+    records = {}
+    for row in data['data']:
+        ticker = (row.get('issuerTicker') or '').upper()
+        url = row.get('rawFilingUrl') or ''
+        accession = re.match(r'\d{10}-\d{2}-\d{6}', row.get('filingId') or '')
+        if (ticker not in public_tickers or row.get('formType') != '4' or row.get('transactionCode') != 'P'
+                or not accession or not url.startswith(SEC+'edgar/data/') or not row.get('ownerName')):
+            continue
+        roles = []
+        if row.get('isOfficer'):
+            roles.append(row.get('ownerTitle') or 'Officer')
+        if row.get('isDirector'):
+            roles.append('Director')
+        if row.get('isTenPercentOwner'):
+            roles.append('10% owner')
+        if row.get('isOther'):
+            roles.append(row.get('otherText') or 'Other insider')
+        shares, price = positive_number(row.get('shares')), positive_number(row.get('pricePerShare'))
+        filed = datetime.fromisoformat(row['filedAt']).astimezone(ZoneInfo('America/New_York')).date().isoformat()
+        key = identity(row['filingId'], row['ownerName'])
+        records[key] = dict(id=key, company=row.get('issuerName') or ticker, ticker=ticker,
+                            date=iso(row['transactionDate']), filed=filed, title='Reported security purchase',
+                            owners=[{'name': row['ownerName'], 'role': ', '.join(roles) or 'Relationship not specified'}],
+                            shares=shares, price=price,
+                            amount=round(shares*price, 2) if shares is not None and price is not None else None,
+                            following=positive_number(row.get('sharesOwnedAfter')),
+                            ownership={'D': 'Direct', 'I': 'Indirect'}.get(row.get('ownershipType')),
+                            notes=['Reported under a Rule 10b5-1 plan.'] if row.get('is10b5_1') else [],
+                            accession=accession[0], url=url)
+    return sorted(records.values(), key=lambda row: (row['date'], row['filed']), reverse=True), {
+        'provider': 'Tracefour', 'from': since.isoformat()
+    }
+
+
 def main(mode):
     now = datetime.now(timezone.utc)
     today = now.date()
@@ -232,7 +272,12 @@ def main(mode):
         if mode == 'fda':
             rows = fda_rows(today, names)
         else:
-            rows, details = sec_rows(today, {ticker for tickers in names.values() for ticker in tickers})
+            public_tickers = {ticker for tickers in names.values() for ticker in tickers}
+            try:
+                rows, details = sec_rows(today, public_tickers)
+            except (OSError, ValueError, KeyError) as error:
+                print(f'SEC archive unavailable ({type(error).__name__}); using the Tracefour EDGAR feed.')
+                rows, details = tracefour_rows(today, public_tickers)
         save(path, dict(updated=now.isoformat(), items=rows, **details))
         print(f'{mode}: {len(rows)} records.')
     except (OSError, ValueError, KeyError) as error:

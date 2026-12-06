@@ -11,7 +11,7 @@ type MarketEvent={id:string;company:string;ticker:string;date:string;title:strin
   kind?:string;application?:string;classification?:string;products?:Product[];indication?:string;
   filed?:string;owners?:Owner[];shares?:number|null;price?:number|null;amount?:number|null;following?:number|null;
   ownership?:string;notes?:string[];remarks?:string;nature?:string;accession?:string}
-type MarketSnapshot={updated?:string;error?:string;from?:string;indexed?:number;scanned?:number;items?:MarketEvent[]}
+type MarketSnapshot={updated?:string;error?:string;from?:string;provider?:string;indexed?:number;scanned?:number;items?:MarketEvent[]}
 export type EventFeed='fda'|'form4'
 
 const money=(value?:number|null)=>currency(value,2)
@@ -49,7 +49,7 @@ function EventDetails({event,feed}:{event:MarketEvent;feed:EventFeed}){
         <div className="copy">{event.owners?.map((owner,index)=><p key={index}><strong>{owner.name}</strong><br/>{owner.role}</p>)}</div>
       </Panel>
       <Panel title="Transaction notes">
-        {event.notes?.length||event.remarks?<div className="copy">{event.notes?.map((note,index)=><p key={index}>{note}</p>)}{event.remarks&&<p>{event.remarks}</p>}</div>:<Empty>No transaction footnotes or filing remarks were reported.</Empty>}
+        {event.notes?.length||event.remarks?<div className="copy">{event.notes?.map((note,index)=><p key={index}>{note}</p>)}{event.remarks&&<p>{event.remarks}</p>}</div>:<Empty>No transaction footnotes or filing remarks are available in this snapshot.</Empty>}
       </Panel>
     </>}
   </>
@@ -98,6 +98,7 @@ export function MarketEvents({feed,id}:{feed:EventFeed;id?:string}){
     <Heading title={title} description={isFda?'Original drug approvals and efficacy supplements for sponsors matched to a public ticker.':'Reported open-market or private purchases of non-derivative securities by insiders of listed companies.'}/>
     {(error||data?.error)&&<div className="notice" role="alert">{data?.error??error}</div>}
     {data?.updated&&<p className="footnote">Refreshed {torontoTime(data.updated)}{data.scanned!==undefined?' · '+number(data.scanned)+' of '+number(data.indexed)+' indexed filings reviewed':''}</p>}
+    {data?.provider==='Tracefour'&&<p className="footnote">SEC EDGAR data via <a href="https://tracefour.com/filings">Tracefour</a>, licensed <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The tracker filters the feed to matched public tickers and formats the purchase details.</p>}
     <Panel title={isFda?'Approval actions':'Insider purchases'} description={number(rows.length)+' of '+number(items.length)+' records shown'}>
       <div className="fields">
         <Field label={isFda?'Company, ticker, or product':'Company, ticker, buyer, or role'}><input value={query} onChange={event=>setQuery(event.target.value)}/></Field>
@@ -106,6 +107,6 @@ export function MarketEvents({feed,id}:{feed:EventFeed;id?:string}){
       </div>
       {!data&&!error?<Empty>Loading records…</Empty>:<Table rows={rows} columns={columns} rowKey={row=>row.id} defaultSort="date" limit={20} empty="No records match these filters."/>}
     </Panel>
-    <p className="footnote">{isFda?'Coverage is limited to Drugs@FDA actions in the past 90 days and sponsors that match the SEC ticker directory or a verified parent.':'The feed reviews up to 700 Form 4 filings from the two most recent available daily indexes. It excludes grants, sales, option exercises, derivatives, and amended filings.'}</p>
+    <p className="footnote">{isFda?'Coverage is limited to Drugs@FDA actions in the past 90 days and sponsors that match the SEC ticker directory or a verified parent.':data?.provider==='Tracefour'?'The fallback uses up to 500 recent purchase records from Tracefour’s 14-day EDGAR feed. Open the original filing for full security descriptions and footnotes.':'The feed reviews up to 700 Form 4 filings from the two most recent available daily indexes. It excludes grants, sales, option exercises, derivatives, and amended filings.'}</p>
   </>
 }
