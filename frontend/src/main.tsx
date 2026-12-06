@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {Activity, BookOpen, ChartNoAxesCombined, ChevronRight, CircleHelp, FlaskConical, LayoutDashboard, Menu, Radio, Search, Settings, Star, Users, X} from 'lucide-react'
+import {Activity, BookOpen, BriefcaseBusiness, ChartNoAxesCombined, ChevronRight, CircleHelp, FlaskConical, LayoutDashboard, Menu, Radio, Search, Settings, Star, Users, X} from 'lucide-react'
 import {torontoTime,empty,href,number} from './model'
 import type {Snapshot} from './model'
 import {Empty,Panel,useStored} from './components'
@@ -8,10 +8,12 @@ import {Overview,Status} from './overview'
 import {Backtester} from './strategy'
 import {Feed,Heading,Profile,Screener,Stock,TradeDetail,Watchlist} from './research'
 import type {Watch} from './research'
+import {Contracts} from './contracts'
 import './style.css'
 
 const nav=[
-  ['overview','Overview',LayoutDashboard],['screener','Congressional Traders',Users],['feed','Recent Trades',Radio],
+  ['overview','Overview',LayoutDashboard],['contracts','Government Contracts',BriefcaseBusiness],
+  ['screener','Congressional Traders',Users],['feed','Recent Trades',Radio],
   ['stocks','Stock Intelligence',ChartNoAxesCombined],['backtest','Backtester',FlaskConical],['watchlist','Watchlist',Star],
   ['settings','Settings',Settings],['methodology','Methodology & Sources',BookOpen]
 ] as const
@@ -80,6 +82,7 @@ function App() {
   const toggle=(kind:keyof Watch,id:string)=>setWatch(previous=>({...previous,[kind]:previous[kind].includes(id)?previous[kind].filter(x=>x!==id):[...previous[kind],id]}))
   let page
   switch(route.page){
+    case 'contracts': page=<Contracts/>;break
     case 'screener': page=<Screener data={data} today={today} savedName={route.id}/>;break
     case 'feed': page=<Feed data={data} today={today}/>;break
     case 'members': page=<Profile data={data} id={route.id} today={today} watch={watch} toggle={toggle}/>;break
@@ -95,7 +98,7 @@ function App() {
     <a href="#content" className="skip" onClick={e=>{e.preventDefault();document.getElementById('content')?.focus()}}>Skip to content</a>
     {mobile&&<button className="backdrop" aria-label="Close navigation" onClick={()=>setMobile(false)}/>}
     <aside className={'sidebar '+(mobile?'open':'')}><a className="brand" href={href('overview')}><div className="brand-icon"><Activity size={23} strokeWidth={2.6}/></div><div><strong>Road to TFSA <span>Millionaire</span></strong><small>CONGRESSIONAL INTELLIGENCE</small></div></a>
-      <nav aria-label="Primary navigation">{nav.map(([id,label,Icon],i)=><a key={id} className={(active===id?'current ':'')+(i===6?'separator':'')} aria-current={active===id?'page':undefined} href={href(id)}><Icon size={17}/><span>{label}</span></a>)}</nav>
+      <nav aria-label="Primary navigation">{nav.map(([id,label,Icon])=><a key={id} className={(active===id?'current ':'')+(id==='settings'?'separator':'')} aria-current={active===id?'page':undefined} href={href(id)}><Icon size={17}/><span>{label}</span></a>)}</nav>
       <div className="sidebar-foot"><div><i className={data.status==='ok'?'live-dot':'offline-dot'}/><span>{data.updated?'Congressional data snapshot':'Awaiting source data'}</span></div><small>{data.updated?'Updated '+torontoTime(data.updated):'No data imported'}</small></div>
     </aside>
     <div className="body">

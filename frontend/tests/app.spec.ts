@@ -120,3 +120,19 @@ test('member history shows cumulative net gains and Toronto update times',async(
   await page.getByRole('link',{name:'Settings',exact:true}).click()
   await expect(page.locator('dd').filter({hasText:/5:00.*(?:EST|GMT-5)/i}).first()).toBeVisible()
 })
+
+test('government contracts filters combine date, option, size, industry, and obligations',async({page})=>{
+  const award={id:'CONT_TEST',award:'TEST',company:'Sample Corporation',date:'2026-01-16',amount:250000,options:'Listed on Cboe',tickers:['TEST'],optionTickers:['TEST'],match:'Recipient',size:'Small business',industry:'Engineering',businessCategories:['Small Business'],contractType:'DEFINITIVE CONTRACT',agency:'Sample agency'}
+  await page.route('**/data/contracts.json',route=>route.fulfill({json:{updated:'2026-01-17T01:00:00Z',stockSource:true,optionVenues:4,awards:[award,{...award,id:'CONT_OTHER',company:'Other Company',amount:100000,options:'Unknown'}]}}))
+  await page.goto('/#/contracts')
+  await expect(page.getByText('Sample Corporation')).toBeVisible()
+  await page.getByRole('combobox',{name:'Stock and options'}).selectOption('Listed on Cboe')
+  await page.getByRole('combobox',{name:'Business size'}).selectOption('Small business')
+  await page.getByRole('combobox',{name:'NAICS industry'}).selectOption('Engineering')
+  await page.getByLabel('Award date from').fill('2026-01-15')
+  await page.getByLabel('Minimum obligations (USD)').fill('200000')
+  await expect(page.getByText('1 of 2 imported awards match')).toBeVisible()
+  await expect(page.getByRole('link',{name:'TEST',exact:true})).toHaveAttribute('href','https://www.usaspending.gov/award/CONT_TEST')
+  await page.getByLabel('Maximum obligations (USD)').fill('249999')
+  await expect(page.getByText('No awards match the selected filters.')).toBeVisible()
+})

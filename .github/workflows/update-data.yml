@@ -34,6 +34,7 @@ jobs:
             data/cache/alerts.json
             data/cache/public
             frontend/public/data/snapshot.json
+            frontend/public/data/contracts.json
           key: capitol-state-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: capitol-state-v1-
       - run: python -m pip install -r requirements.txt
@@ -64,6 +65,9 @@ jobs:
             args+=(--clear-prices)
           fi
           python -m backend.update --source "${DISCLOSURE_SOURCE:-public}" --alerts "${args[@]}"
+      - name: Refresh government contracts
+        continue-on-error: true
+        run: python -m backend.contracts
       - uses: actions/cache/save@v4
         if: always()
         with:
@@ -73,6 +77,7 @@ jobs:
             data/cache/alerts.json
             data/cache/public
             frontend/public/data/snapshot.json
+            frontend/public/data/contracts.json
           key: capitol-state-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - run: npm --prefix frontend ci
       - name: Build static site
