@@ -1,10 +1,11 @@
 import {useEffect,useMemo,useState} from 'react'
 import {ExternalLink} from 'lucide-react'
-import {currency,href,number,torontoTime} from './model'
+import {currency,groups,href,number,torontoTime} from './model'
 import {Empty,Metric,Panel,Table} from './components'
 import type {Column} from './components'
 import {Field,Heading} from './research'
 import {awardThemes,contractThemes} from './contract-themes'
+import {contractPotential} from './contract-potential'
 
 type Award={
   id:string;award:string;company:string;parent:string|null;date:string|null;amount:number|null;
@@ -18,10 +19,10 @@ type ContractSnapshot={
 
 const initial={theme:'',query:'',from:'',to:'',options:'',size:'',industry:'',category:'',contractType:'',minimum:'',maximum:''}
 
-type RankedAward=Award&{themes:ReturnType<typeof awardThemes>}
+type RankedAward=Award&{themes:ReturnType<typeof awardThemes>;score:ReturnType<typeof contractPotential>}
 const companyKey=(name:string)=>name.trim().toLocaleLowerCase('en-US')
 const columns:Column<RankedAward>[]=[
-  {id:'potential',label:'Stock potential',value:r=>r.themes[0]?.rank??null,render:r=>r.themes[0]?<div className="table-primary"><strong>#{r.themes[0].rank} · {r.themes[0].potential}</strong><small title={r.themes[0].name}>{r.themes[0].name}</small></div>:'Unclassified'},
+  {id:'potential',label:'Contract potential',value:r=>r.score.total,render:r=><div className="table-primary"><strong>{r.score.total} / 100</strong><small title={r.themes.map(theme=>theme.name).join(', ')}>{r.themes[0]?.name??'Other industry'}</small></div>},
   {id:'date',label:'Award date',value:r=>r.date},
   {id:'company',label:'Award recipient',value:r=>r.company,render:r=><div className="table-primary"><a href={href('contracts',companyKey(r.company))}>{r.company}</a><small title={r.description??''}>{r.description??r.award}</small></div>},
   {id:'ticker',label:'Stock ticker',value:r=>r.tickers.join(', '),render:r=>r.tickers.length?<div className="table-primary"><strong>{r.tickers.join(', ')}</strong><small title={r.parent??''}>{r.match}{r.match==='Reported parent'?' · '+r.parent:''}</small></div>:'—'},
@@ -37,6 +38,7 @@ const columns:Column<RankedAward>[]=[
 
 function CompanyAnalysis({rows}:{rows:RankedAward[]}){
   const company=rows[0].company
+  const score=rows[0].score
   const amounts=rows.flatMap(row=>row.amount===null?[]:[row.amount])
   const total=amounts.length?amounts.reduce((sum,amount)=>sum+amount,0):null
   const biggest=amounts.length?Math.max(...amounts):null
@@ -45,7 +47,7 @@ function CompanyAnalysis({rows}:{rows:RankedAward[]}){
   const parents=[...new Set(rows.flatMap(row=>row.match==='Reported parent'&&row.parent?[row.parent+' ('+row.tickers.join(', ')+')']:[]))]
   const options=[...new Set(rows.flatMap(row=>row.optionTickers))].sort()
   const themes=contractThemes.flatMap(theme=>{
-    const matching=rows.filter(row=>row.themes.some(candidate=>candidate.rank===theme.rank))
+    const matching=rows.filter(row=>row.themes.some(candidate=>candidate.name===theme.name))
     return matching.length?[{...theme,matching}]:[]
   })
   const agencies=[...new Set(rows.flatMap(row=>row.agency?[row.agency]:[]))].sort()
@@ -57,6 +59,12 @@ function CompanyAnalysis({rows}:{rows:RankedAward[]}){
       <Metric label="Largest award" value={currency(biggest,2)}/>
       <Metric label="Awarding agencies" value={number(agencies.length)} detail={agencies.join(', ')}/>
     </div>
+    <Panel title="Contract potential score" description={score.total+' / 100 · Calculated for this recipient across the imported awards.'}>
+      <Table rows={score.factors} rowKey={row=>row.name} defaultSort="points" columns={[
+        {id:'factor',label:'Factor',value:row=>row.name},{id:'points',label:'Points',value:row=>row.points,render:row=>row.points+' / '+row.max},
+        {id:'method',label:'How it is scored',value:row=>row.method}
+      ]}/>
+    </Panel>
     <div className="dashboard-grid equal">
       <Panel title="Stock and company details"><div className="copy">
         <p>Direct ticker match: {matches.join(', ')||'Unavailable'}</p>
@@ -66,15 +74,15 @@ function CompanyAnalysis({rows}:{rows:RankedAward[]}){
         <p>Recipient classifications: {[...new Set(rows.flatMap(row=>row.businessCategories))].join(', ')||'Unavailable'}</p>
         {[...new Set(rows.flatMap(row=>row.tickers))].map(ticker=><p key={ticker}><a href={'https://www.sec.gov/edgar/search/#/?q='+encodeURIComponent(ticker)} target="_blank" rel="noreferrer">SEC filings for {ticker} <ExternalLink size={12}/></a></p>)}
       </div></Panel>
-      <Panel title="Industry potential" description="Your industry priorities applied to award descriptions and NAICS labels.">
-        {themes.length?<div className="copy">{themes.map(theme=><p key={theme.rank}><strong>#{theme.rank} · {theme.name} · {theme.potential}</strong><br/>{theme.focus}<br/>{theme.matching.length} matching {theme.matching.length===1?'award':'awards'} · Matched text: {[...new Set(theme.matching.flatMap(row=>row.themes.filter(match=>match.rank===theme.rank).map(match=>match.evidence.toLowerCase())))].slice(0,6).join(', ')}</p>)}</div>:<Empty>No imported awards matched the selected industry themes.</Empty>}
+      <Panel title="Industry themes" description="Keyword matches in award descriptions and NAICS labels.">
+        {themes.length?<div className="copy">{themes.map(theme=><p key={theme.name}><strong>{theme.name}</strong><br/>{theme.focus}<br/>{theme.matching.length} matching {theme.matching.length===1?'award':'awards'} · Matched text: {[...new Set(theme.matching.flatMap(row=>row.themes.filter(match=>match.name===theme.name).map(match=>match.evidence.toLowerCase())))].slice(0,6).join(', ')}</p>)}</div>:<Empty>No imported awards matched the selected industry themes.</Empty>}
       </Panel>
     </div>
     <Panel title="Company contract history" description="Awards in the current tracker snapshot. Open an award for its official record.">
       <Table rows={rows} columns={columns.filter(column=>column.id!=='company')} rowKey={row=>row.id} defaultSort="date" limit={15}/>
     </Panel>
     <Panel title="Award descriptions"><div className="copy">{rows.filter(row=>row.description).slice(0,12).map(row=><p key={row.id}><strong>{row.award}</strong> · {row.description}</p>)}</div></Panel>
-    <p className="footnote">The industry ranking reflects your research priorities. Award obligations are government commitments. Stock performance, revenue impact and the recipient’s complete contract history are outside this analysis.</p>
+    <p className="footnote">The score measures federal contract activity in this snapshot. Stock performance, market valuation, revenue impact and the recipient’s complete contract history are outside this analysis.</p>
   </>
 }
 
@@ -99,7 +107,12 @@ export function Contracts({company}:{company?:string}){
     const timer=setInterval(()=>void load(),15*60_000)
     return ()=>{controller.abort();clearInterval(timer)}
   },[])
-  const awards=useMemo(()=>(data?.awards??[]).filter(row=>row.tickers.length>0).map(row=>({...row,themes:awardThemes(row.description,row.industry)})),[data])
+  const awards=useMemo(()=>{
+    const eligible=(data?.awards??[]).filter(row=>row.tickers.length>0)
+    const asOf=data?.end??eligible.flatMap(row=>row.date?[row.date]:[]).sort().at(-1)??''
+    const scores=new Map([...groups(eligible,row=>companyKey(row.company))].map(([name,rows])=>[name,contractPotential(rows,asOf)]))
+    return eligible.map(row=>({...row,themes:awardThemes(row.description,row.industry),score:scores.get(companyKey(row.company))!}))
+  },[data])
   const industries=[...new Set(awards.map(r=>r.industry).filter((v):v is string=>Boolean(v)))].sort()
   const categories=[...new Set(awards.flatMap(r=>r.businessCategories))].sort()
   const types=[...new Set(awards.map(r=>r.contractType).filter((v):v is string=>Boolean(v)))].sort()
@@ -133,15 +146,15 @@ export function Contracts({company}:{company?:string}){
         <Field label="Award date to"><input type="date" value={filters.to} onChange={e=>setFilters({...filters,to:e.target.value})}/></Field>
         {select('options','Stock and options',['Listed on Cboe','No Cboe match','Unknown'])}
         {select('size','Business size',['Small business','Not designated small','Unknown'])}
-        {select('theme','Industry potential',contractThemes.map(theme=>theme.name))}
+        {select('theme','Industry theme',contractThemes.map(theme=>theme.name))}
         {select('industry','NAICS industry',industries)}
         {select('category','Recipient type',categories)}
         {select('contractType','Contract type',types)}
         <Field label="Minimum obligations (USD)"><input type="number" value={filters.minimum} onChange={e=>setFilters({...filters,minimum:e.target.value})}/></Field>
         <Field label="Maximum obligations (USD)"><input type="number" value={filters.maximum} onChange={e=>setFilters({...filters,maximum:e.target.value})}/></Field>
       </div>
-      {!data&&!failed?<Empty>Loading contracts…</Empty>:<Table rows={rows} columns={columns} rowKey={r=>r.id} defaultSort="potential" defaultDescending={false} limit={20} empty="No awards match the selected filters."/>}
+      {!data&&!failed?<Empty>Loading contracts…</Empty>:<Table rows={rows} columns={columns} rowKey={r=>r.id} defaultSort="potential" limit={20} empty="No awards match the selected filters."/>}
     </Panel>
-    <p className="footnote">Potential ranks reflect your industry priorities and use keyword matches from award descriptions and NAICS labels. Unclassified awards follow ranked awards. Amounts are total federal obligations as reported for each award. Business size and type come from USAspending.gov. Tickers are matched by company name against the SEC directory, including reported parents when available. Options status covers the Cboe directories checked during the refresh.</p>
+    <p className="footnote">Contract potential scores weight obligations, award recency, repeat awards and agency breadth. Industry themes and options are separate filters. Amounts are total federal obligations as reported for each award. Business size and type come from USAspending.gov. Tickers are matched by company name against the SEC directory, including reported parents when available. Options status covers the Cboe directories checked during the refresh.</p>
   </>
 }
