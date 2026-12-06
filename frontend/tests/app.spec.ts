@@ -123,15 +123,16 @@ test('member history shows cumulative net gains and Toronto update times',async(
 
 test('government contracts filters combine date, option, size, industry, and obligations',async({page})=>{
   const award={id:'CONT_TEST',award:'TEST',company:'Sample Corporation',date:'2026-01-16',amount:250000,options:'Listed on Cboe',tickers:['TEST'],optionTickers:['TEST'],match:'Recipient',size:'Small business',industry:'Engineering',businessCategories:['Small Business'],contractType:'DEFINITIVE CONTRACT',agency:'Sample agency'}
-  await page.route('**/data/contracts.json',route=>route.fulfill({json:{updated:'2026-01-17T01:00:00Z',stockSource:true,optionVenues:4,awards:[award,{...award,id:'CONT_OTHER',company:'Other Company',amount:100000,options:'Unknown'}]}}))
+  await page.route('**/data/contracts.json',route=>route.fulfill({json:{updated:'2026-01-17T01:00:00Z',stockSource:true,optionVenues:4,awards:[award,{...award,id:'CONT_OTHER',company:'Other Company',amount:100000,options:'Unknown'},{...award,id:'CONT_UNMATCHED',company:'Unmatched Company',tickers:[],optionTickers:[],options:'Unknown'}]}}))
   await page.goto('/#/contracts')
   await expect(page.getByText('Sample Corporation')).toBeVisible()
+  await expect(page.getByText('Unmatched Company')).toHaveCount(0)
   await page.getByRole('combobox',{name:'Stock and options'}).selectOption('Listed on Cboe')
   await page.getByRole('combobox',{name:'Business size'}).selectOption('Small business')
   await page.getByRole('combobox',{name:'NAICS industry'}).selectOption('Engineering')
   await page.getByLabel('Award date from').fill('2026-01-15')
   await page.getByLabel('Minimum obligations (USD)').fill('200000')
-  await expect(page.getByText('1 of 2 imported awards match')).toBeVisible()
+  await expect(page.getByText('1 of 2 awards with public ticker matches shown')).toBeVisible()
   await expect(page.getByRole('link',{name:'TEST',exact:true})).toHaveAttribute('href','https://www.usaspending.gov/award/CONT_TEST')
   await page.getByLabel('Maximum obligations (USD)').fill('249999')
   await expect(page.getByText('No awards match the selected filters.')).toBeVisible()
@@ -139,7 +140,7 @@ test('government contracts filters combine date, option, size, industry, and obl
 
 
 test('user-ranked industries sort awards and link to evidence-based company profiles',async({page})=>{
-  const basic={parent:null,date:'2026-01-16',options:'Unknown',tickers:[],optionTickers:[],match:null,size:'Small business',industry:'Engineering',businessCategories:['Small Business'],contractType:'DEFINITIVE CONTRACT',agency:'Sample agency'}
+  const basic={parent:null,date:'2026-01-16',options:'Unknown',tickers:['TEST'],optionTickers:[],match:'Reported parent',size:'Small business',industry:'Engineering',businessCategories:['Small Business'],contractType:'DEFINITIVE CONTRACT',agency:'Sample agency'}
   await page.route('**/data/contracts.json',route=>route.fulfill({json:{awards:[
     {...basic,id:'B',award:'B',company:'Bridge partner',amount:250000,description:'Bridge construction'},
     {...basic,id:'A1',award:'A1',company:'Flight partner',amount:200000,description:'Unmanned aircraft procurement'},
@@ -148,7 +149,7 @@ test('user-ranked industries sort awards and link to evidence-based company prof
   await page.goto('/#/contracts')
   await expect(page.getByRole('row').nth(1)).toContainText('Flight partner')
   await page.getByRole('combobox',{name:'Industry potential'}).selectOption('Military drones and autonomous systems')
-  await expect(page.getByText('2 of 3 imported awards match')).toBeVisible()
+  await expect(page.getByText('2 of 3 awards with public ticker matches shown')).toBeVisible()
   await page.getByRole('link',{name:'Flight partner',exact:true}).first().click()
   await expect(page.getByRole('heading',{name:'Flight partner',exact:true})).toBeVisible()
   await expect(page.getByText('$300,000.00',{exact:true})).toBeVisible()

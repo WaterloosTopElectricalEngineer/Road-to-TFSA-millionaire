@@ -99,7 +99,7 @@ export function Contracts({company}:{company?:string}){
     const timer=setInterval(()=>void load(),15*60_000)
     return ()=>{controller.abort();clearInterval(timer)}
   },[])
-  const awards=useMemo(()=>(data?.awards??[]).map(row=>({...row,themes:awardThemes(row.description,row.industry)})),[data])
+  const awards=useMemo(()=>(data?.awards??[]).filter(row=>row.tickers.length>0).map(row=>({...row,themes:awardThemes(row.description,row.industry)})),[data])
   const industries=[...new Set(awards.map(r=>r.industry).filter((v):v is string=>Boolean(v)))].sort()
   const categories=[...new Set(awards.flatMap(r=>r.businessCategories))].sort()
   const types=[...new Set(awards.map(r=>r.contractType).filter((v):v is string=>Boolean(v)))].sort()
@@ -108,7 +108,7 @@ export function Contracts({company}:{company?:string}){
     (!filters.theme||r.themes.some(theme=>theme.name===filters.theme))&&
     (!search||[r.company,r.parent,r.award,r.agency,r.description,...r.tickers].some(s=>s?.toLowerCase().includes(search)))&&
     (!filters.from||(r.date!==null&&r.date>=filters.from))&&(!filters.to||(r.date!==null&&r.date<=filters.to))&&
-    (!filters.options||(filters.options==='Ticker matched'?r.tickers.length>0:r.options===filters.options))&&
+    (!filters.options||r.options===filters.options)&&
     (!filters.size||r.size===filters.size)&&(!filters.industry||r.industry===filters.industry)&&
     (!filters.category||r.businessCategories.includes(filters.category))&&(!filters.contractType||r.contractType===filters.contractType)&&
     (!filters.minimum||(r.amount!==null&&r.amount>=Number(filters.minimum)))&&
@@ -121,17 +121,17 @@ export function Contracts({company}:{company?:string}){
       <Empty>{!data&&!failed?'Loading contracts…':'No contracts for this recipient are available in the current snapshot.'}</Empty></>
   }
   return <>
-    <Heading title="Government Contracts" description="Screen newly signed U.S. federal prime contracts by recipient, industry, and award amount." action={<a className="button" href="https://www.usaspending.gov/search" target="_blank" rel="noreferrer">USAspending.gov <ExternalLink size={15}/></a>}/>
+    <Heading title="Government Contracts" description="New U.S. federal prime contracts with a public ticker match for the recipient or its reported parent." action={<a className="button" href="https://www.usaspending.gov/search" target="_blank" rel="noreferrer">USAspending.gov <ExternalLink size={15}/></a>}/>
     {(failed||data?.error)&&<div className="notice" role="alert">{data?.error??'The government contracts snapshot could not be loaded.'}</div>}
     {data?.updated&&<p className="footnote">Refreshed {torontoTime(data.updated)} · {data.start} to {data.end}{data.capped?' · Up to '+number(data.recentLimit)+' newest and '+number(data.largeLimit)+' largest awards':''}</p>}
     {data?.updated&&(!data.stockSource||data.optionVenues!==4)&&<p className="footnote">Market reference data is incomplete. Unconfirmed listings are marked Unknown.</p>}
     {data?.stockSourceCached&&<p className="footnote">Ticker matches use the SEC directory cached on {data.stockSourceCached}.</p>}
-    <Panel title="Federal contract awards" description={number(rows.length)+' of '+number(awards.length)+' imported awards match'} action={<button className="button" onClick={()=>setFilters(initial)}>Reset filters</button>}>
+    <Panel title="Federal contract awards" description={number(rows.length)+' of '+number(awards.length)+' awards with public ticker matches shown'} action={<button className="button" onClick={()=>setFilters(initial)}>Reset filters</button>}>
       <div className="fields">
         <Field label="Recipient, ticker, or agency"><input value={filters.query} onChange={e=>setFilters({...filters,query:e.target.value})}/></Field>
         <Field label="Award date from"><input type="date" value={filters.from} onChange={e=>setFilters({...filters,from:e.target.value})}/></Field>
         <Field label="Award date to"><input type="date" value={filters.to} onChange={e=>setFilters({...filters,to:e.target.value})}/></Field>
-        {select('options','Stock and options',['Listed on Cboe','Ticker matched','No Cboe match','Unknown'])}
+        {select('options','Stock and options',['Listed on Cboe','No Cboe match','Unknown'])}
         {select('size','Business size',['Small business','Not designated small','Unknown'])}
         {select('theme','Industry potential',contractThemes.map(theme=>theme.name))}
         {select('industry','NAICS industry',industries)}
