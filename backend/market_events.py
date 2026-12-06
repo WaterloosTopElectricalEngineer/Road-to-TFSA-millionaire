@@ -163,6 +163,7 @@ def purchases(payload, filed, path, accession, public_tickers):
                          ownership={'D': 'Direct', 'I': 'Indirect'}.get(txn.findtext('ownershipNature/directOrIndirectOwnership/value')),
                          nature=txn.findtext('ownershipNature/natureOfOwnership/value'),
                          notes=[note for key, note in footnotes.items() if key in ids and note],
+                         planned=root.findtext('aff10b5One', '').lower() in {'1', 'true'},
                          remarks=root.findtext('remarks'), accession=accession, url=SEC+path))
     return rows
 
@@ -249,6 +250,7 @@ def tracefour_rows(today, public_tickers):
                             amount=round(shares*price, 2) if shares is not None and price is not None else None,
                             following=positive_number(row.get('sharesOwnedAfter')),
                             ownership={'D': 'Direct', 'I': 'Indirect'}.get(row.get('ownershipType')),
+                            planned=bool(row.get('is10b5_1')),
                             notes=['Reported under a Rule 10b5-1 plan.'] if row.get('is10b5_1') else [],
                             accession=accession[0], url=url)
     return sorted(records.values(), key=lambda row: (row['date'], row['filed']), reverse=True), {

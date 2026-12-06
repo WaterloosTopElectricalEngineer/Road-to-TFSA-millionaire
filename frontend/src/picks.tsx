@@ -1,83 +1,39 @@
 import {useEffect,useMemo,useState} from 'react'
 import {Empty,Metric,Panel,Table} from './components'
 import type {Column} from './components'
-import {companyKey} from './contracts'
-import type {ContractSnapshot} from './contracts'
-import type {MarketSnapshot} from './market-events'
-import {days,groups,href,number,torontoTime} from './model'
+import {href,number,torontoTime} from './model'
+import {categories,rankPicks,research} from './pick-ranking'
+import type {Feeds,Pick} from './pick-ranking'
 import type {Snapshot} from './model'
 import {Field,Heading} from './research'
-
-const categories=['Congress','Government contracts','FDA approvals','Form 4 purchases'] as const
-type Category=(typeof categories)[number]
-type Signal={id:string;ticker:string;company:string;date:string;source:Category;label:string;link:string}
-type Feeds={contracts?:ContractSnapshot;canada?:ContractSnapshot;fda?:MarketSnapshot;form4?:MarketSnapshot}
-type Pick={ticker:string;company:string;score:number;latest:string;coverage:number;signals:Signal[];factors:{source:Category;points:number;count:number}[]}
 
 const sources = [
   ['contracts','contracts.json'],['canada','canadian-contracts.json'],['fda','fda.json'],['form4','form4.json']
 ] as const
 
-export function rankPicks(data:Snapshot,feeds:Feeds,today:string):Pick[]{
-  const signals:Signal[]=[]
-  function add(signal:Signal){
-    if(!signal.ticker||!signal.date) return
-    const age=days(signal.date,today)
-    if(age>=0&&age<90) signals.push(signal)
-  }
-  for(const trade of data.trades){
-    if(trade.asset!=='ST'||trade.action!=='Purchase'||!trade.ticker) continue
-    const disclosed=(trade.publication??trade.filed).slice(0,10)
-    add({id:trade.member+'/'+disclosed,ticker:trade.ticker,company:trade.company,date:disclosed,
-         source:'Congress',label:trade.name+' reported a purchase',link:href('members',trade.member)})
-  }
-  for(const row of [...(feeds.contracts?.awards??[]),...(feeds.canada?.awards??[])]){
-    if(!row.date||row.amount===null||row.amount<=0) continue
-    for(const ticker of row.tickers){
-      // Keep distinct listings distinct when issuer identity has not been cross-verified.
-      const listed=row.exchange==='TSX'?ticker+'.TO':row.exchange==='TSXV'?ticker+'.V':ticker
-      add({id:row.id,ticker:listed,company:row.match==='Reported parent'?row.parent??row.company:row.company,date:row.date,
-           source:'Government contracts',label:row.agency??row.award,link:href('contracts',companyKey(row))})
-    }
-  }
-  for(const event of feeds.fda?.items??[]){
-    for(const ticker of event.ticker.split(',').map(value=>value.trim())){
-      add({id:(event.application??event.id)+'/'+event.date,ticker,company:event.company,date:event.date,
-           source:'FDA approvals',label:event.title,link:href('fda',event.id)})
-    }
-  }
-  for(const event of feeds.form4?.items??[]){
-    if(!event.filed) continue
-    add({id:event.accession??event.id,ticker:event.ticker,company:event.company,date:event.filed,source:'Form 4 purchases',
-         label:event.owners?.map(owner=>owner.name).join(', ')||event.title,link:href('form4',event.id)})
-  }
-  return [...groups(signals,signal=>signal.ticker).entries()].map(([ticker,rows])=>{
-    const deduped=[...new Map(rows.map(row=>[row.source+'/'+row.id,row])).values()]
-      .sort((a,b)=>b.date.localeCompare(a.date))
-    const factors=categories.map(source=>{
-      const evidence=deduped.filter(row=>row.source===source)
-      const weighted=evidence.slice(0,3).reduce((total,row)=>total+1-days(row.date,today)/90,0)
-      return {source,count:evidence.length,points:evidence.length?10+Math.round(5*weighted):0}
-    })
-    return {ticker,company:deduped[0].company,latest:deduped[0].date,signals:deduped,factors,
-            coverage:factors.filter(factor=>factor.count>0).length,score:factors.reduce((total,factor)=>total+factor.points,0)}
-  }).sort((a,b)=>b.score-a.score||b.coverage-a.coverage||b.latest.localeCompare(a.latest)||a.ticker.localeCompare(b.ticker))
-}
+const methodology='Source weights out of 100 are Form 4 purchases 40, FDA approvals 35, government contracts 20 and congressional purchases 5. Signals fade with age and up to three signals earn credit in each category.'
 
-const methodology='Each source with a signal earns 10 points. Its three most recent signals earn up to 5 more points each, fading linearly over 90 days. Each source contributes at most 25 points. Congress and Form 4 use disclosure or filing dates.'
+function PickResearch(){
+  return <Panel title="Research behind the weights" description="The weights are evidence-informed judgments. The studies use different samples and horizons, and the combined score has not been backtested.">
+    <div className="copy">
+      {Object.entries(research).sort((a,b)=>b[1].max-a[1].max).map(([source,weight])=><p key={source}><strong>{source} · up to {weight.max} points</strong><br/>{weight.summary} The signal halves in {weight.halfLife} days. <a href={weight.paper} target="_blank" rel="noreferrer">{weight.citation}</a></p>)}
+      <p>The strongest three signals within 90 days get 65%, 25% and 10% of their source weight before adjustments. Government awards are scaled by reported amount in local currency up to 100 million. Congress and Form 4 use disclosure or filing dates.</p>
+    </div>
+  </Panel>
+}
 
 function PickDetails({pick}:{pick:Pick}){
   return <>
     <Heading title={pick.ticker} description={pick.company} action={<a className="button" href={href('picks')}>Back to picks</a>}/>
     <div className="metrics">
       <Metric label="Signal score" value={pick.score+' / 100'}/>
-      <Metric label="Independent source categories" value={pick.coverage+' / 4'}/>
+      <Metric label="Scoring source categories" value={pick.coverage+' / 4'}/>
       <Metric label="Most recent signal" value={pick.latest}/>
     </div>
     <Panel title="Score breakdown" description={methodology}>
       <Table rows={pick.factors} rowKey={row=>row.source} defaultSort="points" columns={[
         {id:'source',label:'Source',value:row=>row.source},{id:'count',label:'Signals',value:row=>row.count},
-        {id:'points',label:'Points',value:row=>row.points,render:row=>row.points+' / 25'}
+        {id:'points',label:'Points',value:row=>row.points,render:row=>row.points+' / '+row.max}
       ]}/>
     </Panel>
     <Panel title="Signals behind this pick">
@@ -140,6 +96,7 @@ export function UltimatePicks({data,today,id}:{data:Snapshot;today:string;id?:st
       </div>
       {loading?<Empty>Loading signals…</Empty>:<Table rows={rows} columns={columns} rowKey={row=>row.ticker} defaultSort="score" limit={20} empty="No tickers meet these filters in the available 90-day window."/>}
     </Panel>
+    <PickResearch/>
     <p className="footnote">Each source has its own publication lag and coverage. Canadian listing symbols use .TO or .V where applicable. Scores measure agreement across disclosures and do not forecast stock returns.</p>
     <p className="footnote">Congress updated {torontoTime(data.updated)} · FDA {torontoTime(feeds.fda?.updated)} · Form 4 {torontoTime(feeds.form4?.updated)} · U.S. contracts {torontoTime(feeds.contracts?.updated)} · Canadian contracts {torontoTime(feeds.canada?.updated)}</p>
   </>

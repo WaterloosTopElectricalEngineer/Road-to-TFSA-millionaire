@@ -214,6 +214,6 @@ test('Ultimate Picks ranks corroborated tickers and links to each source',async(
   await expect(page.getByText('FDAONLY',{exact:true})).toHaveCount(0)
   await ticker.click()
   await expect(page.getByRole('heading',{name:'Score breakdown'})).toBeVisible()
-  await expect(page.getByRole('row').filter({hasText:'Form 4 purchases'}).filter({hasText:'/ 25'}).getByRole('cell',{name:'1',exact:true})).toBeVisible()
+  await expect(page.getByRole('row').filter({hasText:'Form 4 purchases'}).filter({hasText:'/ 40'}).getByRole('cell',{name:'1',exact:true})).toBeVisible()
   await expect(page.getByRole('link',{name:'Sample product'})).toHaveAttribute('href','#/fda/approval')
 })

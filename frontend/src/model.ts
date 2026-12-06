@@ -28,6 +28,7 @@ export const amount = (row:Trade) => currency(row.low)+(row.high==null?'+':' –
 export const days = (first:string, last:string) => (Date.parse(last.slice(0,10))-Date.parse(first.slice(0,10)))/86_400_000
 export const recent = (date:string|null, today:string, window:number) => date!==null && days(date,today)>=0 && days(date,today)<window
 export const sale = (row:Trade) => row.action.toLowerCase().includes('sale')
+export const companyKey=(row:{country?:string;company:string})=>(row.country?'ca:':'')+row.company.trim().toLocaleLowerCase('en-US')
 export const href = (kind:string,id?:string) => '#/'+kind+(id?'/'+encodeURIComponent(id):'')
 export function groups<T>(rows:T[], key:(row:T)=>string) {
   const result = new Map<string,T[]>()

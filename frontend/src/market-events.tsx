@@ -10,7 +10,7 @@ type Owner={name:string;role:string}
 type Product={brand_name?:string;dosage_form?:string;route?:string;marketing_status?:string;active_ingredients?:{name:string;strength:string}[]}
 export type MarketEvent={id:string;company:string;ticker:string;date:string;title:string;url:string;
   kind?:string;application?:string;classification?:string;products?:Product[];indication?:string;
-  filed?:string;owners?:Owner[];shares?:number|null;price?:number|null;amount?:number|null;following?:number|null;
+  filed?:string;planned?:boolean;owners?:Owner[];shares?:number|null;price?:number|null;amount?:number|null;following?:number|null;
   ownership?:string;notes?:string[];remarks?:string;nature?:string;accession?:string}
 export type MarketSnapshot={updated?:string;error?:string;from?:string;provider?:string;indexed?:number;scanned?:number;items?:MarketEvent[]}
 export type EventFeed='fda'|'form4'

@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from 'react'
 import {ExternalLink} from 'lucide-react'
-import {currency,groups,href,number,torontoTime} from './model'
+import {companyKey,currency,groups,href,number,torontoTime} from './model'
 import {Empty,Metric,Panel,Table} from './components'
 import type {Column} from './components'
 import {Field,Heading} from './research'
@@ -22,7 +22,6 @@ const initial={country:'',theme:'',query:'',from:'',to:'',options:'',size:'',ind
 
 type RankedAward=Award&{themes:ReturnType<typeof awardThemes>;score:ReturnType<typeof contractPotential>}
 const countryName=(row:Award)=>row.country??'United States'
-export const companyKey=(row:Award)=>(row.country?'ca:':'')+row.company.trim().toLocaleLowerCase('en-US')
 const awardMoney=(value:number|null,canadian:boolean)=>value==null?'—':currency(value,2)+(canadian?' CAD':'')
 const officialUrl=(row:Award)=>row.country&&row.url?.startsWith('https://search.open.canada.ca/contracts/record/')
   ?row.url:'https://www.usaspending.gov/award/'+encodeURIComponent(row.id)
