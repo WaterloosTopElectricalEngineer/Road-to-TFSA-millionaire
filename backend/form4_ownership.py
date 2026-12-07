@@ -48,6 +48,8 @@ def ownership(row, facts):
 
 
 def add_ownership(rows, today, headers):
+    seed_path = Path(__file__).with_name('market_event_seeds') / 'form4-shares.json'
+    seed = json.loads(seed_path.read_text()) if seed_path.exists() else {}
     cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
     ciks = {row.get('issuerCik') for row in rows}
     ciks = sorted(cik for cik in ciks if cik and re.fullmatch(r'\d{1,10}', cik))
@@ -57,7 +59,7 @@ def add_ownership(rows, today, headers):
 
     def fetch(cik):
         nonlocal next_request
-        saved = cache.get(cik, {})
+        saved = cache.get(cik) or seed.get(cik, {})
         if saved.get('checked') == today.isoformat():
             return cik, saved
         with lock:
