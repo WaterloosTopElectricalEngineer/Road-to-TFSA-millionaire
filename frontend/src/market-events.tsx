@@ -10,12 +10,19 @@ type Owner={name:string;role:string}
 type Product={brand_name?:string;dosage_form?:string;route?:string;marketing_status?:string;active_ingredients?:{name:string;strength:string}[]}
 export type MarketEvent={id:string;company:string;ticker:string;date:string;title:string;url:string;
   kind?:string;application?:string;classification?:string;products?:Product[];indication?:string;
+  issuerCik?:string;ownershipEstimate?:{after:number;before:number;change:number;sharesOutstanding:number;asof:string;accession:string}|null;
   filed?:string;planned?:boolean;owners?:Owner[];shares?:number|null;price?:number|null;amount?:number|null;following?:number|null;
   ownership?:string;notes?:string[];remarks?:string;nature?:string;accession?:string}
 export type MarketSnapshot={updated?:string;error?:string;from?:string;provider?:string;indexed?:number;scanned?:number;items?:MarketEvent[]}
 export type EventFeed='fda'|'form4'
 
 const money=(value?:number|null)=>currency(value,2)
+const ownershipPercent=(value?:number,change=false)=>{
+  if(value===undefined) return '—'
+  const unit=change?' pp':'%'
+  if(value>0&&value<0.000001) return (change?'+':'')+'<0.000001'+unit
+  return (change&&value>0?'+':'')+number(value,6)+unit
+}
 const participants=(event:MarketEvent,field:keyof Owner)=>event.owners?.map(owner=>owner[field]).join(' · ')??''
 function SourceLink({event,feed}:{event:MarketEvent;feed:EventFeed}){
   const url=event.url
@@ -31,6 +38,11 @@ function EventDetails({event,feed,moves}:{event:MarketEvent;feed:EventFeed;moves
   ]:[
     ['Transaction date',event.date],['Filed',event.filed],['Shares bought',number(event.shares,4)],
     ['Reported price per share',money(event.price)],['Estimated transaction value',money(event.amount)],
+    ['Reported position before',ownershipPercent(event.ownershipEstimate?.before)],
+    ['Reported position after',ownershipPercent(event.ownershipEstimate?.after)],
+    ['Ownership change',ownershipPercent(event.ownershipEstimate?.change,true)],
+    ['Issuer shares outstanding',number(event.ownershipEstimate?.sharesOutstanding)],
+    ['Shares outstanding as of',event.ownershipEstimate?.asof],
     ['Shares after transaction',number(event.following,4)],['Ownership',event.ownership],['Nature of ownership',event.nature],['Accession',event.accession]
   ]
   return <>
@@ -51,6 +63,11 @@ function EventDetails({event,feed,moves}:{event:MarketEvent;feed:EventFeed;moves
     </>:<>
       <Panel title="Reporting owners and roles" description="Joint filings can identify several reporting owners for one transaction.">
         <div className="copy">{event.owners?.map((owner,index)=><p key={index}><strong>{owner.name}</strong><br/>{owner.role}</p>)}</div>
+      </Panel>
+      <Panel title="How ownership is estimated">
+        <div className="copy"><p>Shares on this Form 4 line divided by the issuer’s last eligible reported shares outstanding. The change shows purchased shares as a percentage of those same outstanding shares, in percentage points. Other accounts, share classes, and securities may be held separately.</p>
+          {event.ownershipEstimate&&/^\d{10}-\d{2}-\d{6}$/.test(event.ownershipEstimate.accession)&&event.issuerCik&&/^\d{1,10}$/.test(event.issuerCik)&&<p><a href={'https://www.sec.gov/Archives/edgar/data/'+Number(event.issuerCik)+'/'+event.ownershipEstimate.accession.replaceAll('-','')+'/'+event.ownershipEstimate.accession+'-index.htm'} target="_blank" rel="noreferrer">SEC shares-outstanding filing <ExternalLink size={14}/></a></p>}
+        </div>
       </Panel>
       <Panel title="Transaction notes">
         {event.notes?.length||event.remarks?<div className="copy">{event.notes?.map((note,index)=><p key={index}>{note}</p>)}{event.remarks&&<p>{event.remarks}</p>}</div>:<Empty>No transaction footnotes or filing remarks are available in this snapshot.</Empty>}
@@ -100,6 +117,8 @@ export function MarketEvents({feed,id,returns}:{feed:EventFeed;id?:string;return
       {id:'shares',label:'Shares',value:(row:MarketEvent)=>row.shares??null},
       {id:'amount',label:'Estimated value',value:(row:MarketEvent)=>row.amount??null,render:(row:MarketEvent)=>money(row.amount)},
       {id:'filed',label:'Filed',value:(row:MarketEvent)=>row.filed??null},
+      {id:'ownershipAfter',label:'Reported ownership after',value:(row:MarketEvent)=>row.ownershipEstimate?.after??null,render:(row:MarketEvent)=>ownershipPercent(row.ownershipEstimate?.after)},
+      {id:'ownershipChange',label:'Ownership change',value:(row:MarketEvent)=>row.ownershipEstimate?.change??null,render:(row:MarketEvent)=>ownershipPercent(row.ownershipEstimate?.change,true)},
       company,security,{id:'owner',label:'Buyer or reporting owner',value:(row:MarketEvent)=>participants(row,'name')}
     ])
   ]
@@ -116,6 +135,7 @@ export function MarketEvents({feed,id,returns}:{feed:EventFeed;id?:string;return
       </div>
       {!data&&!error?<Empty>Loading records…</Empty>:<Table rows={rows} columns={columns} rowKey={row=>row.id} defaultSort="date" limit={20} empty="No records match these filters."/>}
     </Panel>
+    {!isFda&&<p className="footnote">Ownership percentages estimate the position on each filing line. A dash means the holdings or a reliable outstanding-share count is unavailable. Changes are in percentage points (pp).</p>}
     <p className="footnote">{isFda?'Coverage is limited to Drugs@FDA actions in the past 90 days and sponsors that match the SEC ticker directory or a verified parent. Stock change uses split-adjusted closing prices and can be negative.':data?.provider==='Tracefour'?'The fallback uses up to 500 recent purchase records from Tracefour’s 14-day EDGAR feed. Open the original filing for full security descriptions and footnotes.':'The feed reviews up to 700 Form 4 filings from the two most recent available daily indexes. It excludes grants, sales, option exercises, derivatives, and amended filings.'}</p>
   </>
 }

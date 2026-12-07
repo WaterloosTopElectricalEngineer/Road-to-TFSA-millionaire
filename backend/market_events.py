@@ -15,6 +15,7 @@ from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
 from .contracts import company_key
+from .form4_ownership import add_ownership
 from .providers import request
 
 SITE = 'github.com/WaterloosTopElectricalEngineer/Road-to-TFSA-millionaire'
@@ -155,7 +156,7 @@ def purchases(payload, filed, path, accession, public_tickers):
         shares = positive_number(txn.findtext('transactionAmounts/transactionShares/value'))
         price = positive_number(txn.findtext('transactionAmounts/transactionPricePerShare/value'))
         ids = {item.attrib.get('id') for item in txn.iter('footnoteId')}
-        rows.append(dict(id=identity(accession, str(index)), company=issuer.findtext('issuerName'), ticker=ticker,
+        rows.append(dict(id=identity(accession, str(index)), company=issuer.findtext('issuerName'), ticker=ticker, issuerCik=issuer.findtext('issuerCik'),
                          date=transaction_date, filed=iso(filed), owners=owners,
                          title=txn.findtext('securityTitle/value') or 'Security purchase', shares=shares, price=price,
                          amount=round(shares * price, 2) if shares is not None and price is not None else None,
@@ -244,6 +245,7 @@ def tracefour_rows(today, public_tickers):
         filed = datetime.fromisoformat(row['filedAt']).astimezone(ZoneInfo('America/New_York')).date().isoformat()
         key = identity(row['filingId'], row['ownerName'])
         records[key] = dict(id=key, company=row.get('issuerName') or ticker, ticker=ticker,
+                            issuerCik=str(row.get('cik') or ''),
                             date=iso(row['transactionDate']), filed=filed, title='Reported security purchase',
                             owners=[{'name': row['ownerName'], 'role': ', '.join(roles) or 'Relationship not specified'}],
                             shares=shares, price=price,
@@ -280,6 +282,8 @@ def main(mode):
             except (OSError, ValueError, KeyError) as error:
                 print(f'SEC archive unavailable ({type(error).__name__}); using the Tracefour EDGAR feed.')
                 rows, details = tracefour_rows(today, public_tickers)
+            details['ownershipEstimates'] = add_ownership(rows, today, SEC_HEADERS)
+            print(f'Form 4 ownership estimates: {details["ownershipEstimates"]} of {len(rows)} purchases.')
         save(path, dict(updated=now.isoformat(), items=rows, **details))
         print(f'{mode}: {len(rows)} records.')
     except (OSError, ValueError, KeyError) as error:

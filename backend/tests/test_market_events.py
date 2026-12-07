@@ -39,3 +39,14 @@ class Form4Tests(unittest.TestCase):
         self.assertEqual(approval_returns(approvals, prices, sessions), {
             'a': [{'ticker': 'MATCH', 'value': 20, 'start': '2026-01-05', 'end': '2026-01-06'}]
         })
+
+    def test_ownership_estimate_uses_period_known_by_form4_filing(self):
+        from backend.form4_ownership import ownership
+
+        transaction = {'date': '2026-04-03', 'filed': '2026-04-06', 'following': 2000, 'shares': 400}
+        facts = [{'shares': 10000, 'asof': '2026-03-31', 'filed': '2026-04-02', 'cover': True, 'accession': 'a'},
+                 {'shares': 20000, 'asof': '2026-04-01', 'filed': '2026-04-07', 'cover': True, 'accession': 'b'}]
+        result = ownership(transaction, facts)
+        self.assertEqual((result['before'], result['after'], result['change']), (16, 20, 4))
+        self.assertIsNone(ownership({**transaction, 'following': None}, facts))
+        self.assertIsNone(ownership({**transaction, 'title': 'Preferred Stock'}, facts))
