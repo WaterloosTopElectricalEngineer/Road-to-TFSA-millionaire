@@ -165,6 +165,8 @@ test('FDA and Form 4 report dates and open source-linked event details',async({p
   await page.route('**/data/form4.json',route=>route.fulfill({json:{items:[{...common,id:'purchase',title:'Common Stock',filed:'2026-01-13',owners:[{name:'Sample Buyer',role:'Director'}],shares:10,amount:500,ownershipEstimate:{after:2,before:1.9,change:0.1,sharesOutstanding:10000,asof:'2026-01-05',accession:'0000000001-26-000001'},notes:['Example footnote'],url:'https://www.sec.gov/Archives/edgar/data/123/test.txt'}]}}))
   await page.route('**/data/snapshot.json',route=>route.fulfill({json:{...snapshot,fdaReturns:{
     approval:[{ticker:'TST',value:12.5,start:'2026-01-12',end:'2026-01-15'}]
+  },form4Returns:{
+    purchase:[{ticker:'TST',value:8.5,start:'2026-01-12',end:'2026-01-15'}]
   }}}))
   await page.goto('/#/fda')
   await expect(page.getByRole('columnheader',{name:'Approval date'})).toBeVisible()
@@ -176,9 +178,12 @@ test('FDA and Form 4 report dates and open source-linked event details',async({p
   await expect(page.getByText('2%',{exact:true})).toBeVisible()
   await expect(page.getByText('+0.1 pp',{exact:true})).toBeVisible()
   await expect(page.getByText('Director',{exact:true})).toBeVisible()
+  await expect(page.getByRole('columnheader',{name:'Stock change since purchase'})).toBeVisible()
+  await expect(page.getByText('+8.5%',{exact:true})).toBeVisible()
   const headers=await page.getByRole('columnheader').allTextContents()
   expect(headers.slice(-3)).toEqual(['Company','Security','Buyer or reporting owner'])
   await page.getByRole('link',{name:'Common Stock'}).click()
+  await expect(page.getByText('2026-01-12 to 2026-01-15')).toBeVisible()
   await expect(page.getByText('Example footnote')).toBeVisible()
   await expect(page.getByRole('link',{name:'SEC filing'})).toBeVisible()
 })

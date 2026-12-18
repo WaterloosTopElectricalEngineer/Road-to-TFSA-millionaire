@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {ExternalLink} from 'lucide-react'
 import {Change,Empty,Panel,Table} from './components'
-import type {ApprovalReturn} from './model'
+import type {EventReturn} from './model'
 import type {Column} from './components'
 import {currency,href,number,torontoTime} from './model'
 import {Field,Heading} from './research'
@@ -16,6 +16,7 @@ export type MarketEvent={id:string;company:string;ticker:string;date:string;titl
 export type MarketSnapshot={updated?:string;error?:string;from?:string;provider?:string;indexed?:number;scanned?:number;items?:MarketEvent[]}
 export type EventFeed='fda'|'form4'
 
+const stockChangeLabel=(feed:EventFeed)=>feed==='fda'?'Stock change since approval':'Stock change since purchase'
 const money=(value?:number|null)=>currency(value,2)
 const ownershipPercent=(value?:number,change=false)=>{
   if(value===undefined) return '—'
@@ -31,7 +32,7 @@ function SourceLink({event,feed}:{event:MarketEvent;feed:EventFeed}){
   return <a className="button" href={url} target="_blank" rel="noreferrer">{feed==='fda'?'FDA application':'SEC filing'} <ExternalLink size={14}/></a>
 }
 
-function EventDetails({event,feed,moves}:{event:MarketEvent;feed:EventFeed;moves:ApprovalReturn[]}){
+function EventDetails({event,feed,moves}:{event:MarketEvent;feed:EventFeed;moves:EventReturn[]}){
   const isFda=feed==='fda'
   const facts=isFda?[
     ['Approval date',event.date],['Application',event.application],['Approval type',event.kind],['Submission class',event.classification]
@@ -50,10 +51,10 @@ function EventDetails({event,feed,moves}:{event:MarketEvent;feed:EventFeed;moves
     <Panel title={isFda?'Approval details':'Purchase details'} action={<SourceLink event={event} feed={feed}/>}>
       <dl className="details">{facts.map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value||'—'}</dd></div>)}</dl>
     </Panel>
+    <Panel title={stockChangeLabel(feed)} description={`From the first split-adjusted market close on or after the ${isFda?'approval':'purchase'} date to the latest covered market close.`}>
+      {moves.length?<div className="copy">{moves.map(move=><p key={move.ticker}><strong>{move.ticker} <Change value={move.value}/></strong><br/>{move.start} to {move.end}</p>)}</div>:<Empty>Comparable closing prices are unavailable for this record.</Empty>}
+    </Panel>
     {isFda?<>
-      <Panel title="Stock change since approval" description="Split-adjusted close on or after approval to the latest covered market close.">
-        {moves.length?<div className="copy">{moves.map(move=><p key={move.ticker}><strong>{move.ticker} <Change value={move.value}/></strong><br/>{move.start} to {move.end}</p>)}</div>:<Empty>Price history is unavailable for this approval and ticker.</Empty>}
-      </Panel>
       <Panel title="Approved products">
         {event.products?.length?<div className="copy">{event.products.map((product,index)=><p key={index}><strong>{product.brand_name??event.title}</strong><br/>{product.active_ingredients?.map(ingredient=>ingredient.name+' '+ingredient.strength).join(' · ')}<br/>{[product.dosage_form,product.route,product.marketing_status].filter(Boolean).join(' · ')}</p>)}</div>:<Empty>Product details are unavailable.</Empty>}
       </Panel>
@@ -76,7 +77,7 @@ function EventDetails({event,feed,moves}:{event:MarketEvent;feed:EventFeed;moves
   </>
 }
 
-export function MarketEvents({feed,id,returns}:{feed:EventFeed;id?:string;returns?:Record<string,ApprovalReturn[]>}){
+export function MarketEvents({feed,id,returns}:{feed:EventFeed;id?:string;returns?:Record<string,EventReturn[]>}){
   const [data,setData]=useState<MarketSnapshot>()
   const [error,setError]=useState('')
   const [query,setQuery]=useState('')
@@ -104,14 +105,18 @@ export function MarketEvents({feed,id,returns}:{feed:EventFeed;id?:string;return
     (!search||[event.company,event.ticker,event.title,participants(event,'name'),participants(event,'role')].some(value=>value?.toLowerCase().includes(search))))
   const company:Column<MarketEvent>={id:'company',label:'Company',value:row=>row.company,render:row=><a href={href(feed,row.id)}>{row.company}</a>}
   const security:Column<MarketEvent>={id:'title',label:isFda?'Product':'Security',value:row=>row.title,render:row=><a href={href(feed,row.id)}>{row.title}</a>}
+  const stockChange:Column<MarketEvent>={
+    id:'change',label:stockChangeLabel(feed),value:row=>returns?.[row.id]?.[0]?.value??null,
+    render:row=>returns?.[row.id]?.length
+      ?<div className="table-primary">{returns[row.id].map(move=><span key={move.ticker}>{move.ticker} <Change value={move.value}/></span>)}</div>
+      :<Change value={null}/>
+  }
   const columns:Column<MarketEvent>[]=[
     {id:'date',label:isFda?'Approval date':'Purchase date',value:row=>row.date},
     {id:'ticker',label:'Ticker',value:row=>row.ticker},
     ...(isFda?[company,security,
       {id:'kind',label:'Approval type',value:(row:MarketEvent)=>row.kind??null},
-      {id:'change',label:'Stock change since approval',value:(row:MarketEvent)=>returns?.[row.id]?.[0]?.value??null,
-        render:(row:MarketEvent)=>returns?.[row.id]?.length
-          ?<div className="table-primary">{returns[row.id].map(move=><span key={move.ticker}>{move.ticker} <Change value={move.value}/></span>)}</div>:<Change value={null}/>}
+      stockChange
     ]:[
       {id:'role',label:'Role',value:(row:MarketEvent)=>participants(row,'role')},
       {id:'shares',label:'Shares',value:(row:MarketEvent)=>row.shares??null},
@@ -119,7 +124,7 @@ export function MarketEvents({feed,id,returns}:{feed:EventFeed;id?:string;return
       {id:'filed',label:'Filed',value:(row:MarketEvent)=>row.filed??null},
       {id:'ownershipAfter',label:'Reported ownership after',value:(row:MarketEvent)=>row.ownershipEstimate?.after??null,render:(row:MarketEvent)=>ownershipPercent(row.ownershipEstimate?.after)},
       {id:'ownershipChange',label:'Ownership change',value:(row:MarketEvent)=>row.ownershipEstimate?.change??null,render:(row:MarketEvent)=>ownershipPercent(row.ownershipEstimate?.change,true)},
-      company,security,{id:'owner',label:'Buyer or reporting owner',value:(row:MarketEvent)=>participants(row,'name')}
+      stockChange,company,security,{id:'owner',label:'Buyer or reporting owner',value:(row:MarketEvent)=>participants(row,'name')}
     ])
   ]
   return <>
@@ -136,6 +141,7 @@ export function MarketEvents({feed,id,returns}:{feed:EventFeed;id?:string;return
       {!data&&!error?<Empty>Loading records…</Empty>:<Table rows={rows} columns={columns} rowKey={row=>row.id} defaultSort="date" limit={20} empty="No records match these filters."/>}
     </Panel>
     {!isFda&&<p className="footnote">Ownership percentages estimate the position on each filing line. A dash means the holdings or a reliable outstanding-share count is unavailable. Changes are in percentage points (pp).</p>}
+    {!isFda&&<p className="footnote">Stock change uses split-adjusted market closes from the purchase date or next trading session. A dash means comparable prices are unavailable.</p>}
     <p className="footnote">{isFda?'Coverage is limited to Drugs@FDA actions in the past 90 days and sponsors that match the SEC ticker directory or a verified parent. Stock change uses split-adjusted closing prices and can be negative.':data?.provider==='Tracefour'?'The fallback uses up to 500 recent purchase records from Tracefour’s 14-day EDGAR feed. Open the original filing for full security descriptions and footnotes.':'The feed reviews up to 700 Form 4 filings from the two most recent available daily indexes. It excludes grants, sales, option exercises, derivatives, and amended filings.'}</p>
   </>
 }

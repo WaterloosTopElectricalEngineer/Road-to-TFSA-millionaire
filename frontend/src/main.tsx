@@ -87,7 +87,7 @@ function App() {
   switch(route.page){
     case 'picks': page=<UltimatePicks data={data} today={today} id={route.id}/>;break
     case 'fda': page=<MarketEvents feed="fda" id={route.id} returns={data.fdaReturns}/>;break
-    case 'form4': page=<MarketEvents feed="form4" id={route.id}/>;break
+    case 'form4': page=<MarketEvents feed="form4" id={route.id} returns={data.form4Returns}/>;break
     case 'contracts': page=<Contracts company={route.id}/>;break
     case 'screener': page=<Screener data={data} today={today} savedName={route.id}/>;break
     case 'feed': page=<Feed data={data} today={today}/>;break

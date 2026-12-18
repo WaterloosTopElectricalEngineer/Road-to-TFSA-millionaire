@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from .analytics import approval_returns, dashboard_gains, eastern_day, metrics
+from .analytics import event_returns, dashboard_gains, eastern_day, metrics
 from .marketparquet import free_prices
 from .public_snapshot import SOURCE, public_rows
 from .providers import alpaca_prices, csv_prices, house_index, parse_date, parse_house, pdf, roster, TICKER
@@ -134,22 +134,30 @@ def update(args):
         market_key = os.environ.get('MARKETPARQUET_API_KEY')
         market_metadata = None
         gains_by_id = {}
-        fda_returns = approval_returns(read(args.output.with_name('fda.json'), {}).get('items', []), prices, sessions)
+        feeds = {name: read(args.output.with_name(f'{name}.json'), {}).get('items', [])
+                 for name in ('fda', 'form4')}
+        returns = {f'{name}Returns': event_returns(events, prices, sessions) for name, events in feeds.items()}
         prior_trades = {row['id']: row for row in (previous or {}).get('trades', [])}
         if market_key:
-            approvals = read(args.output.with_name('fda.json'), {}).get('items', [])
-            approval_symbols = {ticker.strip() for row in approvals for ticker in row['ticker'].split(',')}
-            if previous and (previous.get('dashboardPricing') or {}).get('checked') == asof and previous['dashboardPricing'].get('version') == 4:
+            event_symbols = {ticker.strip() for events in feeds.values() for row in events
+                             for ticker in row['ticker'].split(',')}
+            if previous and (previous.get('dashboardPricing') or {}).get('checked') == asof and previous['dashboardPricing'].get('version') == 5:
                 market_metadata = previous['dashboardPricing']
-                fda_returns = {**previous.get('fdaReturns', {}), **fda_returns}
+                for name, events in feeds.items():
+                    key = f'{name}Returns'
+                    cached = previous.get(key, {})
+                    returns[key] = {**{row['id']: cached[row['id']] for row in events if row['id'] in cached},
+                                    **returns[key]}
                 gains_by_id = {key: (row.get('dashboardGains', {}), row.get('dashboardGainCheckpoint'), row.get('dashboardGainDates', {}))
                                for key, row in prior_trades.items()}
             else:
                 market_prices = free_prices(asof, market_key, {row['ticker'] for row in rows
-                                                  if row['asset'] == 'ST' and row['ticker']} | approval_symbols)
+                                                  if row['asset'] == 'ST' and row['ticker']} | event_symbols)
                 market_sessions = sorted(market_prices['SPY'])
-                fda_returns = {**approval_returns(approvals, market_prices, market_sessions), **fda_returns}
-                market_metadata = {'source': 'MarketParquet', 'checked': asof, 'version': 4,
+                for name, events in feeds.items():
+                    key = f'{name}Returns'
+                    returns[key] = {**event_returns(events, market_prices, market_sessions), **returns[key]}
+                market_metadata = {'source': 'MarketParquet', 'checked': asof, 'version': 5,
                                    'start': market_sessions[0], 'end': market_sessions[-1]}
                 gains_by_id = {row['id']: dashboard_gains(row, market_prices, market_sessions, prior_trades.get(row['id']))
                                for row in rows}
@@ -157,7 +165,7 @@ def update(args):
         data = dict(status='partial' if failures else 'ok', error=None, attempted=now, updated=now, asof=asof,
                     provider=provider, sourceGenerated=generated, sourceChecked=last_check, pricing=source, priceChecked=price_checked, filingStart=filing_start, pricingDate=sessions[-1] if sessions else None,
                     mode=args.availability, years=args.years, limit=args.limit, reviewed=reviewed, failed=len(failures),
-                    dashboardPricing=market_metadata, fdaReturns=fda_returns, coverage=[min(row['trade'] for row in rows), max(row['trade'] for row in rows)], prices=prices,
+                    dashboardPricing=market_metadata, **returns, coverage=[min(row['trade'] for row in rows), max(row['trade'] for row in rows)], prices=prices,
                     history=[{**row, **metrics(row, prices, sessions, args.availability)} for row in history],
                     trades=[{**row, **metrics(row, prices, sessions, args.availability),
                              'dashboardGains': gains_by_id.get(row['id'], ({}, None, {}))[0],

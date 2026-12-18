@@ -55,6 +55,9 @@ jobs:
       - name: Refresh FDA approvals
         continue-on-error: true
         run: python -m backend.market_events fda
+      - name: Refresh SEC Form 4 purchases
+        continue-on-error: true
+        run: python -m backend.market_events form4
       - name: Fetch, validate and calculate
         id: refresh
         continue-on-error: true
@@ -85,9 +88,6 @@ jobs:
       - name: Refresh Canadian federal contracts
         continue-on-error: true
         run: python -m backend.canadian_contracts
-      - name: Refresh SEC Form 4 purchases
-        continue-on-error: true
-        run: python -m backend.market_events form4
       - name: Notify on qualifying Ultimate Picks
         continue-on-error: true
         env:

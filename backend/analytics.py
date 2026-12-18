@@ -106,13 +106,13 @@ def dashboard_gains(trade, prices, sessions, previous=None):
     return gains, checkpoint, dates
 
 
-def approval_returns(approvals, prices, sessions):
+def event_returns(events, prices, sessions):
     """Publish percentage moves only, using comparable adjusted closing prices."""
     result = {}
     if not sessions:
         return result
-    for approval in approvals:
-        signed = approval['date']
+    for event in events:
+        signed = event['date']
         if signed < sessions[0]:
             continue
         index = bisect_left(sessions, signed)
@@ -120,13 +120,13 @@ def approval_returns(approvals, prices, sessions):
             continue
         entry, latest = sessions[index], sessions[-1]
         moves = []
-        for ticker in (value.strip() for value in approval['ticker'].split(',')):
+        for ticker in (value.strip() for value in event['ticker'].split(',')):
             bars = prices.get(ticker, {})
             if entry in bars and latest in bars:
                 moves.append({'ticker': ticker, 'value': percentage(bars[entry][1], bars[latest][1]),
                               'start': entry, 'end': latest})
         if moves:
-            result[approval['id']] = moves
+            result[event['id']] = moves
     return result
 
 
