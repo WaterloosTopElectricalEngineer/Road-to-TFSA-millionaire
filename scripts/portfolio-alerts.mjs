@@ -15,9 +15,9 @@ const owner=process.env.PORTFOLIO_DISCORD_OWNER_ID
 const idPattern=/^\d{17,20}$/
 const tickerPattern=/^[A-Z][A-Z0-9]{0,6}(?:[.\-][A-Z0-9]{1,4}){0,2}$/
 
-async function discord(path,body){
+async function discord(path,body,method=body?'POST':'GET'){
   const response=await fetch(API+path,{
-    method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(12000),
+    method,redirect:'error',signal:AbortSignal.timeout(12000),
     headers:{Authorization:'Bot '+token,'Content-Type':'application/json'},
     body:body?JSON.stringify(body):undefined
   })
@@ -98,9 +98,14 @@ async function readHoldings(bot){
   let repliedToScreenshot=false
   let attachmentsVisible=false
   const replied=new Set()
+  const acknowledgments=new Map()
   for await(const message of history(intake)){
     if(message.author?.id===bot){
-      if(message.message_reference?.message_id) replied.add(message.message_reference.message_id)
+      const replyTo=message.message_reference?.message_id
+      if(replyTo){
+        replied.add(replyTo)
+        if(message.content?.startsWith('Confirmed.')&&!acknowledgments.has(replyTo)) acknowledgments.set(replyTo,message)
+      }
       if(pendingYes){
         holdings=suggestedTickers(message,bot)
         if(holdings){
@@ -125,10 +130,17 @@ async function readHoldings(bot){
     repliedToScreenshot ||= Boolean(images?.length&&replied.has(message.id))
     if(!screenshot&&images?.length&&!replied.has(message.id)) screenshot={id:message.id,images:images.slice(0,4)}
   }
-  if(confirmation&&!replied.has(confirmation)){
-    await post(intake,{content:holdings.size?'Confirmed. Tracking '+holdings.size+' ticker'+(holdings.size===1?'.':'s.'):'Confirmed. Your tracked list is empty.',
-      message_reference:{message_id:confirmation,fail_if_not_exists:false}})
-    console.log('Acknowledged the portfolio confirmation in the upload channel.')
+  if(confirmation){
+    const content=holdings.size?'Confirmed. Tracking '+holdings.size+' ticker'+(holdings.size===1?'':'s')+'.\n'+[...holdings].join(', ')
+      :'Confirmed. Your tracked list is empty.'
+    const previous=acknowledgments.get(confirmation)
+    if(!previous&&!replied.has(confirmation)){
+      await post(intake,{content,message_reference:{message_id:confirmation,fail_if_not_exists:false}})
+      console.log('Acknowledged the portfolio confirmation with its ticker list.')
+    }else if(previous&&previous.content!==content){
+      await discord('/channels/'+intake+'/messages/'+previous.id,{content,allowed_mentions:{parse:[]}},'PATCH')
+      console.log('Updated the portfolio confirmation with its ticker list.')
+    }
   }
   if(screenshot){
     const guesses=await readScreenshot(screenshot.images)
