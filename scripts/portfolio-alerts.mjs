@@ -35,16 +35,18 @@ function parseTickers(content){
     ?new Set(symbols.map(normalize)):null
 }
 
+function suggestedTickers(proposal,bot){
+  if(proposal?.author?.id!==bot||proposal.channel_id!==intake||!proposal.message_reference?.message_id) return null
+  const list=/^Possible tickers: \*\*([^*]+)\*\*\./.exec(proposal.content??'')?.[1]
+  return list?parseTickers(list):null
+}
+
 function confirmed(message,bot){
   const content=message.content?.trim().toUpperCase()??''
   if(content==='!TRACK NONE') return new Set()
   if(content.startsWith('!TRACK ')) return parseTickers(content.slice(7))
 
-  const proposal=message.referenced_message
-  if(proposal?.author?.id!==bot||proposal.channel_id!==intake||!proposal.message_reference?.message_id) return null
-  const list=/^Possible tickers: \*\*([^*]+)\*\*\./.exec(proposal.content??'')?.[1]
-  if(!list) return null
-  const holdings=parseTickers(list)
+  const holdings=suggestedTickers(message.referenced_message,bot)
   if(!holdings||content==='YES') return holdings
   const removals=parseTickers(content)
   if(!removals||[...removals].some(ticker=>!holdings.has(ticker))) return null
@@ -90,28 +92,49 @@ async function readScreenshot(attachments){
 async function readHoldings(bot){
   let screenshot
   let holdings=null
+  let confirmation
+  let pendingYes
   let ownerMessage=false
   let repliedToScreenshot=false
   let attachmentsVisible=false
   const replied=new Set()
   for await(const message of history(intake)){
-    if(message.author?.id===bot&&message.message_reference?.message_id) replied.add(message.message_reference.message_id)
+    if(message.author?.id===bot){
+      if(message.message_reference?.message_id) replied.add(message.message_reference.message_id)
+      if(pendingYes){
+        holdings=suggestedTickers(message,bot)
+        if(holdings){
+          confirmation=pendingYes
+          break
+        }
+      }
+    }
     if(message.author?.id!==owner) continue
     ownerMessage=true
     attachmentsVisible ||= Boolean(message.attachments?.length)
     holdings=confirmed(message,bot)
-    if(holdings) break
+    if(holdings){
+      confirmation=message.id
+      break
+    }
+    if(!message.message_reference&&/^yes[.!]?$/i.test(message.content?.trim()??'')) pendingYes??=message.id
+    if(message.attachments?.length) pendingYes=undefined
     const images=message.attachments?.filter(file=>file.size<=8_000_000&&
       (/^image\/(png|jpeg|webp)$/.test(file.content_type??'')||
         (!file.content_type&&/\.(png|jpe?g|webp)$/i.test(file.filename??''))))
     repliedToScreenshot ||= Boolean(images?.length&&replied.has(message.id))
     if(!screenshot&&images?.length&&!replied.has(message.id)) screenshot={id:message.id,images:images.slice(0,4)}
   }
+  if(confirmation&&!replied.has(confirmation)){
+    await post(intake,{content:holdings.size?'Confirmed. Tracking '+holdings.size+' ticker'+(holdings.size===1?'.':'s.'):'Confirmed. Your tracked list is empty.',
+      message_reference:{message_id:confirmation,fail_if_not_exists:false}})
+    console.log('Acknowledged the portfolio confirmation in the upload channel.')
+  }
   if(screenshot){
     const guesses=await readScreenshot(screenshot.images)
     const example=guesses.length?'Possible tickers: **'+guesses.join(', ')+'**.\n':'I couldn’t read any ticker symbols.\n'
     const instructions=guesses.length
-      ?'Reply directly with `yes` to track all of these, or reply with the tickers to remove (for example, `AAPL MSFT`).'
+      ?'Send `yes` to accept the latest suggestions, or reply directly with the tickers to remove (for example, `AAPL MSFT`).'
       :'Send `!track TICKER1 TICKER2` to enter your full list manually.'
     await post(intake,{content:example+instructions+' Use `!track` with the full list if you need to add missing tickers.',
       message_reference:{message_id:screenshot.id,fail_if_not_exists:false}})
