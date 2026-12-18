@@ -29,13 +29,27 @@ const post=(channel,body)=>discord('/channels/'+channel+'/messages',{...body,all
 const normalize=ticker=>ticker.replaceAll('-','.')
 const digest=(section,id)=>createHash('sha256').update(section+'\0'+id).digest('hex')
 
-function confirmed(message){
+function parseTickers(content){
+  const symbols=content.trim().toUpperCase().split(/[ ,\s]+/)
+  return symbols.length<=100&&symbols.every(symbol=>tickerPattern.test(symbol))
+    ?new Set(symbols.map(normalize)):null
+}
+
+function confirmed(message,bot){
   const content=message.content?.trim().toUpperCase()??''
   if(content==='!TRACK NONE') return new Set()
-  if(!content.startsWith('!TRACK ')) return null
-  const symbols=content.slice(7).trim().split(/[ ,\n]+/)
-  if(!symbols.length||symbols.length>100||!symbols.every(symbol=>tickerPattern.test(symbol))) return null
-  return new Set(symbols.map(normalize))
+  if(content.startsWith('!TRACK ')) return parseTickers(content.slice(7))
+
+  const proposal=message.referenced_message
+  if(proposal?.author?.id!==bot||proposal.channel_id!==intake||!proposal.message_reference?.message_id) return null
+  const list=/^Possible tickers: \*\*([^*]+)\*\*\./.exec(proposal.content??'')?.[1]
+  if(!list) return null
+  const holdings=parseTickers(list)
+  if(!holdings||content==='YES') return holdings
+  const removals=parseTickers(content)
+  if(!removals||[...removals].some(ticker=>!holdings.has(ticker))) return null
+  for(const ticker of removals) holdings.delete(ticker)
+  return holdings
 }
 
 async function* history(channel){
@@ -85,7 +99,7 @@ async function readHoldings(bot){
     if(message.author?.id!==owner) continue
     ownerMessage=true
     attachmentsVisible ||= Boolean(message.attachments?.length)
-    holdings=confirmed(message)
+    holdings=confirmed(message,bot)
     if(holdings) break
     const images=message.attachments?.filter(file=>file.size<=8_000_000&&
       (/^image\/(png|jpeg|webp)$/.test(file.content_type??'')||
@@ -96,7 +110,10 @@ async function readHoldings(bot){
   if(screenshot){
     const guesses=await readScreenshot(screenshot.images)
     const example=guesses.length?'Possible tickers: **'+guesses.join(', ')+'**.\n':'I couldn’t read any ticker symbols.\n'
-    await post(intake,{content:example+'Review the list and send `!track TICKER1 TICKER2` with all holdings to replace the tracked list. Use `!track none` to clear it.',
+    const instructions=guesses.length
+      ?'Reply directly with `yes` to track all of these, or reply with the tickers to remove (for example, `AAPL MSFT`).'
+      :'Send `!track TICKER1 TICKER2` to enter your full list manually.'
+    await post(intake,{content:example+instructions+' Use `!track` with the full list if you need to add missing tickers.',
       message_reference:{message_id:screenshot.id,fail_if_not_exists:false}})
     console.log('Posted screenshot review reply in the upload channel.')
   }else if(repliedToScreenshot){
