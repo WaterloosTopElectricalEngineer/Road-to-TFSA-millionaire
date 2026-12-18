@@ -85,7 +85,10 @@ async function describeEvent(section,row,picks){
   return alertCard({label,tickers,description,reason,assessment:potential(section,row,pick),url})
 }
 
-async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks){
+const disclosureDate=row=>(row.publication??row.filed)?.slice(0,10)
+const alertDate=(section,row)=>section==='form4'?row.filed:section==='congress'?disclosureDate(row):row.date
+
+async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks,recent,catchUp){
   const contracts=[us,ca].filter(healthy).flatMap(feed=>feed.awards??[])
   const eventFeeds=[
     ['form4',form4,form4?.items?.filter(row=>row.amount>=100000).map(row=>({
@@ -99,26 +102,33 @@ async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks){
       /^\d{4}-\d{2}-\d{2}$/.test(row.date)&&(!row.country||row.contractType==='Contract')).map(row=>({id:row.id,row}))]
   ]
   state.events??={}
+  state.sentEvents??={}
   state.firstAwardTickers??=[]
   const firstAwardTickers=new Set(state.firstAwardTickers)
   const historyChecks=new Map()
   for(const [name,feed,entries] of eventFeeds){
     if(!healthy(feed)||!entries) continue
     const unique=[...new Map(entries.map(entry=>[entry.id,entry])).values()]
-    if(!Object.hasOwn(state.events,name)){
+    if(!catchUp&&!Object.hasOwn(state.events,name)){
       state.events[name]=unique.map(entry=>entry.id)
       await save(state)
       console.log('Initialized '+name+' alerts from '+unique.length+' existing records')
       continue
     }
     const seen=new Set(state.events[name])
-    const pending=unique.filter(entry=>!seen.has(entry.id))
+    const delivered=new Set(state.sentEvents[name])
+    const pending=unique.filter(entry=>recent(alertDate(name,entry.row))&&
+      !delivered.has(entry.id)&&(catchUp||!seen.has(entry.id)))
     let sent=0
     let batch=[]
     async function flush(){
       if(!batch.length) return
       await send(webhook,{embeds:batch.map(entry=>entry.card)})
-      for(const entry of batch) seen.add(entry.id)
+      for(const entry of batch){
+        seen.add(entry.id)
+        delivered.add(entry.id)
+      }
+      state.sentEvents[name]=[...delivered]
       state.events[name]=[...seen]
       state.firstAwardTickers=[...firstAwardTickers]
       await save(state)
@@ -173,7 +183,7 @@ async function sendRecentTest(webhook){
   if(healthy(congress.value)){
     for(const row of congress.value.trades){
       if(row.action==='Purchase'&&row.asset==='ST'&&row.ticker&&row.low>=100000)
-        candidates.push({section:'congress',row,date:(row.publication??row.filed)?.slice(0,10)})
+        candidates.push({section:'congress',row,date:disclosureDate(row)})
     }
   }
   if(healthy(form4.value)){
@@ -233,10 +243,14 @@ async function main(){
   const state=await read(STATE)??{}
   const [congress,contracts,canada,fda,form4]=snapshots
   const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Toronto'})
+  const firstDate=new Date(Date.parse(today)-2*86400000).toISOString().slice(0,10)
+  const recent=date=>/^\d{4}-\d{2}-\d{2}$/.test(date??'')&&date>=firstDate&&date<=today
+  const catchUp=process.env.PICKS_CATCH_UP==='true'
+  console.log('Live Discord alert window: '+firstDate+' through '+today+' (Toronto)')
   const ranking=rankPicks(healthy(congress)?congress:{trades:[]},
     {contracts:healthy(contracts)?contracts:undefined,canada:healthy(canada)?canada:undefined,
       fda:healthy(fda)?fda:undefined,form4:healthy(form4)?form4:undefined},today)
-  await eventAlerts(webhook,state,snapshots,new Map(ranking.map(pick=>[pick.ticker,pick])))
+  await eventAlerts(webhook,state,snapshots,new Map(ranking.map(pick=>[pick.ticker,pick])),recent,catchUp)
   if(snapshots.some(snapshot=>!snapshot?.updated||snapshot.error||snapshot.status==='failed')){
     console.log('Skipped Ultimate Picks alerts because at least one snapshot is unavailable')
     return
@@ -244,7 +258,7 @@ async function main(){
   const minScore=Number(process.env.PICKS_MIN_SCORE||0)
   if(!Number.isInteger(minScore)||minScore<0||minScore>100) throw Error('PICKS_MIN_SCORE must be a whole number from 0 to 100')
   const picks=ranking
-    .filter(pick=>pick.score>=minScore&&pick.coverage>=2)
+    .filter(pick=>pick.score>=minScore&&pick.coverage>=2&&recent(pick.latest))
   const previous=new Set(state.notified??[])
   const pending=picks.filter(pick=>!previous.has(pick.ticker)).slice(0,MAX_PER_RUN)
   const confirmed=new Set(previous)

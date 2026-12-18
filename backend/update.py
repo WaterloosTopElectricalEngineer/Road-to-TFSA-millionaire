@@ -7,7 +7,7 @@ import re
 import sys
 import subprocess
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -189,6 +189,9 @@ def alert(data, state, webhook, max_delay, minimum, tickers, members, actions):
     acknowledged = set(read(state, []))
     first_run = not state.exists()
     cutoff = datetime.fromisoformat(data['attempted'])
+    today = cutoff.astimezone(ZoneInfo('America/Toronto')).date()
+    first_date = (today - timedelta(days=2)).isoformat()
+    final_date = today.isoformat()
     for row in data['trades']:
         key = row['id']
         if key in acknowledged:
@@ -199,7 +202,8 @@ def alert(data, state, webhook, max_delay, minimum, tickers, members, actions):
                    and (not tickers or row['ticker'] in tickers)
                    and (not members or row['member'] in members)
                    and row['action'].lower() in actions)
-        if not first_run and recent and matches:
+        disclosed = eastern_day(row['publication']) if row.get('publication') else row['filed']
+        if not first_run and recent and matches and first_date <= disclosed <= final_date:
             amount = f"${row['low']:,}" + (f"–${row['high']:,}" if row['high'] else '+')
             content = f"CONGRESSIONAL {row['action'].upper()}\n{row['name']} · {row['ticker'] or row['company']}\n{amount}\nExecuted {row['trade']} · Filed {row['filed']} · Discovered {row['discovered']}\nFiling delay {row['delay']} days\n{row['url']}"
             greeting = os.environ.get('DISCORD_ALERT_GREETING', '').strip()

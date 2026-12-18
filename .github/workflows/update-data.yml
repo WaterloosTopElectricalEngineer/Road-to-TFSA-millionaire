@@ -16,6 +16,10 @@ on:
         description: Send one test card using a recent qualifying event from the published feeds
         type: boolean
         default: false
+      catch_up_live_alerts:
+        description: Send qualifying live alerts from the last three Toronto dates
+        type: boolean
+        default: false
 concurrency:
   group: capitol-signal-refresh
   cancel-in-progress: false
@@ -122,6 +126,7 @@ jobs:
           PICKS_DISCORD_WEBHOOK: ${{ secrets.PICKS_DISCORD_WEBHOOK }}
           DISCORD_ALERT_GREETING: ${{ secrets.DISCORD_ALERT_GREETING }}
           PICKS_MIN_SCORE: ${{ vars.PICKS_MIN_SCORE }}
+          PICKS_CATCH_UP: ${{ inputs.catch_up_live_alerts }}
         run: node scripts/send-pick-alerts.mjs
       - uses: actions/cache/save@v4
         if: always()
