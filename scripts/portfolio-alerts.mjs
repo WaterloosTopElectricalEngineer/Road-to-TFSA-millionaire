@@ -95,8 +95,12 @@ async function readHoldings(bot){
 }
 
 async function requireServerChannels(){
-  const channels=await Promise.all([intake,output].map(channel=>discord('/channels/'+channel)))
-  if(!channels[0].guild_id||channels[0].guild_id!==channels[1].guild_id||channels.some(channel=>channel.type!==0)){
+  const channels=await Promise.allSettled([intake,output].map(channel=>discord('/channels/'+channel)))
+  const failures=channels.flatMap((result,index)=>result.status==='rejected'
+    ?[(index===0?'Upload channel':'Alerts channel')+': '+result.reason.message]:[])
+  if(failures.length) throw Error(failures.join(' | '))
+  const [upload,alerts]=channels.map(result=>result.value)
+  if(!upload.guild_id||upload.guild_id!==alerts.guild_id||upload.type!==0||alerts.type!==0){
     throw Error('Use two text channels in the same Discord server')
   }
 }
