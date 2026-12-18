@@ -88,7 +88,7 @@ jobs:
       - name: Refresh Canadian federal contracts
         continue-on-error: true
         run: python -m backend.canadian_contracts
-      - name: Notify on qualifying Ultimate Picks
+      - name: Send Discord market alerts
         continue-on-error: true
         env:
           PICKS_DISCORD_WEBHOOK: ${{ secrets.PICKS_DISCORD_WEBHOOK }}
