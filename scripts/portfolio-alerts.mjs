@@ -1,0 +1,149 @@
+import {createHash} from 'node:crypto'
+import {execFile} from 'node:child_process'
+import {mkdtemp,rm,writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {promisify} from 'node:util'
+import {eventAlerts,publishedFeed} from './send-pick-alerts.mjs'
+
+const run=promisify(execFile)
+const API='https://discord.com/api/v10'
+const token=process.env.PORTFOLIO_DISCORD_BOT_TOKEN
+const intake=process.env.PORTFOLIO_DISCORD_INTAKE_CHANNEL
+const output=process.env.PORTFOLIO_DISCORD_ALERT_CHANNEL
+const owner=process.env.PORTFOLIO_DISCORD_OWNER_ID
+const idPattern=/^\d{17,20}$/
+const tickerPattern=/^[A-Z][A-Z0-9]{0,6}(?:[.\-][A-Z0-9]{1,4}){0,2}$/
+
+async function discord(path,body){
+  const response=await fetch(API+path,{
+    method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(12000),
+    headers:{Authorization:'Bot '+token,'Content-Type':'application/json'},
+    body:body?JSON.stringify(body):undefined
+  })
+  if(!response.ok) throw Error('Discord API request failed ('+response.status+')')
+  return response.json()
+}
+
+const post=(channel,body)=>discord('/channels/'+channel+'/messages',{...body,allowed_mentions:{parse:[]}})
+const normalize=ticker=>ticker.replaceAll('-','.')
+const digest=(section,id)=>createHash('sha256').update(section+'\0'+id).digest('hex')
+
+function confirmed(message){
+  const content=message.content?.trim().toUpperCase()??''
+  if(content==='!TRACK NONE') return new Set()
+  if(!content.startsWith('!TRACK ')) return null
+  const symbols=content.slice(7).trim().split(/[ ,\n]+/)
+  if(!symbols.length||symbols.length>100||!symbols.every(symbol=>tickerPattern.test(symbol))) return null
+  return new Set(symbols.map(normalize))
+}
+
+async function* history(channel){
+  let before=''
+  while(true){
+    const messages=await discord('/channels/'+channel+'/messages?limit=100'+(before?'&before='+before:''))
+    yield* messages
+    if(messages.length<100) return
+    before=messages.at(-1).id
+  }
+}
+
+async function readScreenshot(attachments){
+  const directory=await mkdtemp(join(tmpdir(),'portfolio-ocr-'))
+  const symbols=new Set()
+  try{
+    for(const [index,attachment] of attachments.entries()){
+      const url=new URL(attachment.url)
+      if(url.protocol!=='https:'||!['cdn.discordapp.com','media.discordapp.net'].includes(url.hostname)) continue
+      const response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(12000)})
+      if(!response.ok) throw Error('Screenshot download failed')
+      const bytes=await response.arrayBuffer()
+      if(bytes.byteLength>8_000_000) continue
+      const file=join(directory,String(index))
+      await writeFile(file,Buffer.from(bytes))
+      const {stdout}=await run('tesseract',[file,'stdout','--psm','11'],{timeout:20000})
+      for(const line of stdout.split('\n')){
+        const first=line.trim().split(/\s+/)[0]
+        if(tickerPattern.test(first)&&!['CAD','USD','TFSA','RRSP','FHSA','RESP','CASH'].includes(first)) symbols.add(first)
+      }
+    }
+  }finally{
+    await rm(directory,{recursive:true,force:true})
+  }
+  return [...symbols].slice(0,100)
+}
+
+async function readHoldings(bot){
+  let screenshot
+  let holdings=null
+  const replied=new Set()
+  for await(const message of history(intake)){
+    if(message.author?.id===bot&&message.message_reference?.message_id) replied.add(message.message_reference.message_id)
+    if(message.author?.id!==owner) continue
+    holdings=confirmed(message)
+    if(holdings) break
+    const images=message.attachments?.filter(file=>/^image\/(png|jpeg|webp)$/.test(file.content_type??'')&&file.size<=8_000_000)
+    if(!screenshot&&images?.length&&!replied.has(message.id)) screenshot={id:message.id,images:images.slice(0,4)}
+  }
+  if(screenshot){
+    const guesses=await readScreenshot(screenshot.images)
+    const example=guesses.length?'Possible tickers: **'+guesses.join(', ')+'**.\n':'I couldn’t read any ticker symbols.\n'
+    await post(intake,{content:example+'Review the list and send `!track TICKER1 TICKER2` with all holdings to replace the tracked list. Use `!track none` to clear it.',
+      message_reference:{message_id:screenshot.id,fail_if_not_exists:false}})
+  }
+  return holdings
+}
+
+async function requirePrivateChannels(){
+  const channels=await Promise.all([intake,output].map(channel=>discord('/channels/'+channel)))
+  const viewChannel=1024n
+  if(channels[0].guild_id!==channels[1].guild_id||channels.some(channel=>channel.type!==0||
+    !channel.permission_overwrites?.some(rule=>rule.id===channel.guild_id&&(BigInt(rule.deny)&viewChannel)!==0n))){
+    throw Error('Use two private text channels in the same server with View Channel denied for @everyone')
+  }
+}
+
+async function main(){
+  if(!token||![intake,output,owner].every(value=>idPattern.test(value??''))||intake===output)
+    throw Error('Configure the bot token, two distinct channel IDs, and Discord owner ID')
+  await requirePrivateChannels()
+  const bot=(await discord('/users/@me')).id
+  const holdings=await readHoldings(bot)
+  if(!holdings?.size) return
+  const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Toronto'})
+  const firstDate=new Date(Date.parse(today)-2*86400000).toISOString().slice(0,10)
+  const seen=new Set()
+  for await(const message of history(output)){
+    const date=new Date(message.timestamp).toLocaleDateString('en-CA',{timeZone:'America/Toronto'})
+    if(date<firstDate) break
+    if(message.author?.id===bot){
+      for(const card of message.embeds??[]) if(card.footer?.text) seen.add(card.footer.text)
+    }
+  }
+  const files=['snapshot.json.gz','contracts.json','canadian-contracts.json','fda.json','form4.json']
+  const snapshots=(await Promise.allSettled(files.map(publishedFeed))).map(result=>result.value)
+  const matches=(section,row)=>section==='contracts'
+    ?row.tickers.some(symbol=>holdings.has(normalize(symbol+(row.exchange==='TSX'?'.TO':row.exchange==='TSXV'?'.V':''))))
+    :String(row.ticker??'').split(',').some(symbol=>holdings.has(normalize(symbol.trim())))
+  let count=0
+  await eventAlerts(null,{},snapshots,new Map(),date=>!!date&&date>=firstDate&&date<=today,true,{
+    matches,persist:async()=>{},log:()=>{},
+    deliver:async(entries,section)=>{
+      const embeds=entries.flatMap(entry=>{
+        const key=digest(section,entry.id)
+        return seen.has(key)?[]:[{...entry.card,footer:{text:key}}]
+      })
+      if(embeds.length){
+        for(let index=0;index<embeds.length;index+=2) await post(output,{embeds:embeds.slice(index,index+2)})
+        count+=embeds.length
+        for(const card of embeds) seen.add(card.footer.text)
+      }
+    }
+  })
+  console.log('Portfolio check completed. New matching alerts: '+count)
+}
+
+await main().catch(error=>{
+  console.error(error.message)
+  process.exitCode=1
+})

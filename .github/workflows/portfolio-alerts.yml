@@ -1,0 +1,28 @@
+name: Private portfolio alerts
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '43 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: private-discord-portfolio
+  cancel-in-progress: false
+jobs:
+  portfolio:
+    if: vars.ENABLE_PRIVATE_PORTFOLIO == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+      - name: Check private Discord channels
+        env:
+          PORTFOLIO_DISCORD_BOT_TOKEN: ${{ secrets.PORTFOLIO_DISCORD_BOT_TOKEN }}
+          PORTFOLIO_DISCORD_INTAKE_CHANNEL: ${{ secrets.PORTFOLIO_DISCORD_INTAKE_CHANNEL }}
+          PORTFOLIO_DISCORD_ALERT_CHANNEL: ${{ secrets.PORTFOLIO_DISCORD_ALERT_CHANNEL }}
+          PORTFOLIO_DISCORD_OWNER_ID: ${{ secrets.PORTFOLIO_DISCORD_OWNER_ID }}
+        run: node scripts/portfolio-alerts.mjs

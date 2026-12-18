@@ -1,3 +1,4 @@
+import {pathToFileURL} from 'node:url'
 import {mkdir,readFile,rename,writeFile} from 'node:fs/promises'
 import {alertCard,ownershipSummary,potential,stockChangeSummary,stockDescription,text} from './alert-analysis.mjs'
 import {companyName,hasPriorAward} from './contract-history.mjs'
@@ -97,7 +98,9 @@ async function describeEvent(section,row,picks,moves){
 const disclosureDate=row=>(row.publication??row.filed)?.slice(0,10)
 const alertDate=(section,row)=>section==='form4'?row.filed:section==='congress'?disclosureDate(row):row.date
 
-async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks,recent,catchUp){
+export async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks,recent,catchUp,{
+  matches=()=>true,persist=save,log=console.log,deliver=(entries)=>send(webhook,{embeds:entries.map(entry=>entry.card)})
+}={}){
   const contracts=[us,ca].filter(healthy).flatMap(feed=>feed.awards??[])
   const eventFeeds=[
     ['form4',form4,form4?.items?.filter(row=>row.amount>=100000).map(row=>({
@@ -117,11 +120,11 @@ async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks,recent
   const historyChecks=new Map()
   for(const [name,feed,entries] of eventFeeds){
     if(!healthy(feed)||!entries) continue
-    const unique=[...new Map(entries.map(entry=>[entry.id,entry])).values()]
+    const unique=[...new Map(entries.filter(entry=>matches(name,entry.row)).map(entry=>[entry.id,entry])).values()]
     if(!catchUp&&!Object.hasOwn(state.events,name)){
       state.events[name]=unique.map(entry=>entry.id)
-      await save(state)
-      console.log('Initialized '+name+' alerts from '+unique.length+' existing records')
+      await persist(state)
+      log('Initialized '+name+' alerts from '+unique.length+' existing records')
       continue
     }
     const seen=new Set(state.events[name])
@@ -132,7 +135,7 @@ async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks,recent
     let batch=[]
     async function flush(){
       if(!batch.length) return
-      await send(webhook,{embeds:batch.map(entry=>entry.card)})
+      await deliver(batch,name)
       for(const entry of batch){
         seen.add(entry.id)
         delivered.add(entry.id)
@@ -140,7 +143,7 @@ async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks,recent
       state.sentEvents[name]=[...delivered]
       state.events[name]=[...seen]
       state.firstAwardTickers=[...firstAwardTickers]
-      await save(state)
+      await persist(state)
       sent+=batch.length
       batch=[]
     }
@@ -157,7 +160,7 @@ async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks,recent
         if(!historyChecks.has(key)) historyChecks.set(key,await hasPriorAward(vendor,award.date).catch(()=>null))
         const prior=historyChecks.get(key)
         if(prior===null){
-          console.log('Contract history unavailable for '+text(vendor)+'; will retry')
+          log('Contract history unavailable for '+text(vendor)+'; will retry')
           continue
         }
         if(prior){seen.add(entry.id);continue}
@@ -173,12 +176,12 @@ async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks,recent
     }
     await flush()
     state.events[name]=[...seen]
-    await save(state)
-    console.log('Sent '+sent+' '+name+' event alerts')
+    await persist(state)
+    log('Sent '+sent+' '+name+' event alerts')
   }
 }
 
-async function publishedFeed(file){
+export async function publishedFeed(file){
   const response=await fetch(LIVE+'data/'+file,{cache:'no-store',signal:AbortSignal.timeout(15000)})
   if(!response.ok) throw Error('Published snapshot unavailable: '+file)
   if(!file.endsWith('.gz')) return response.json()
@@ -286,7 +289,7 @@ async function main(){
   console.log('Ultimate Picks alerts sent for '+pending.length+' qualifying tickers')
 }
 
-await main().catch(error=>{
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) await main().catch(error=>{
   console.error(error.message)
   process.exitCode=1
 })
