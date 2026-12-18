@@ -30,6 +30,7 @@ jobs:
       - name: Send four Discord test alerts
         env:
           PICKS_DISCORD_WEBHOOK: ${{ secrets.PICKS_DISCORD_WEBHOOK }}
+          DISCORD_ALERT_GREETING: ${{ secrets.DISCORD_ALERT_GREETING }}
           PICKS_TEST_EVENTS: 'true'
         run: node scripts/send-pick-alerts.mjs
   build:
@@ -87,6 +88,7 @@ jobs:
           MARKETPARQUET_API_KEY: ${{ secrets.MARKETPARQUET_API_KEY }}
           ENABLE_HOSTED_MARKET_DATA: ${{ vars.ENABLE_HOSTED_MARKET_DATA }}
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          DISCORD_ALERT_GREETING: ${{ secrets.DISCORD_ALERT_GREETING }}
           ALERT_MAX_DELAY: ${{ vars.ALERT_MAX_DELAY }}
           ALERT_MIN_AMOUNT: ${{ vars.ALERT_MIN_AMOUNT }}
           ALERT_TICKERS: ${{ vars.ALERT_TICKERS }}
@@ -111,6 +113,7 @@ jobs:
         continue-on-error: true
         env:
           PICKS_DISCORD_WEBHOOK: ${{ secrets.PICKS_DISCORD_WEBHOOK }}
+          DISCORD_ALERT_GREETING: ${{ secrets.DISCORD_ALERT_GREETING }}
           PICKS_MIN_SCORE: ${{ vars.PICKS_MIN_SCORE }}
           PICKS_TEST_ALERT: ${{ inputs.test_pick_alert }}
         run: node scripts/send-pick-alerts.mjs

@@ -202,8 +202,10 @@ def alert(data, state, webhook, max_delay, minimum, tickers, members, actions):
         if not first_run and recent and matches:
             amount = f"${row['low']:,}" + (f"–${row['high']:,}" if row['high'] else '+')
             content = f"CONGRESSIONAL {row['action'].upper()}\n{row['name']} · {row['ticker'] or row['company']}\n{amount}\nExecuted {row['trade']} · Filed {row['filed']} · Discovered {row['discovered']}\nFiling delay {row['delay']} days\n{row['url']}"
+            greeting = os.environ.get('DISCORD_ALERT_GREETING', '').strip()
+            content = '\n'.join(part for part in ('@everyone', greeting, content) if part)
             request = urllib.request.Request(webhook, data=json.dumps(dict(content=content[:1900],
-                                                allowed_mentions={'parse': []})).encode(),
+                                                allowed_mentions={'parse': ['everyone']})).encode(),
                                              headers={'Content-Type': 'application/json', 'User-Agent': 'CapitolSignal'})
             try:
                 with urllib.request.urlopen(request, timeout=15) as response:

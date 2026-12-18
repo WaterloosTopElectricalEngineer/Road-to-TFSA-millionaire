@@ -17,11 +17,12 @@ async function read(path){
 }
 
 async function send(webhook,payload){
+  const content=['@everyone',process.env.DISCORD_ALERT_GREETING?.trim(),payload.content].filter(Boolean).join('\n')
   try{
     const response=await fetch(webhook,{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({...payload,allowed_mentions:{parse:[]}})
+      body:JSON.stringify({...payload,content,allowed_mentions:{parse:['everyone']}})
     })
     if(!response.ok) throw Error('Discord delivery failed ('+response.status+')')
   }catch(error){
