@@ -1,5 +1,5 @@
 import {mkdir,readFile,rename,writeFile} from 'node:fs/promises'
-import {alertCard,ownershipSummary,potential,stockDescription,text} from './alert-analysis.mjs'
+import {alertCard,ownershipSummary,potential,stockChangeSummary,stockDescription,text} from './alert-analysis.mjs'
 import {companyName,hasPriorAward} from './contract-history.mjs'
 import {companyKey} from '../frontend/src/model.ts'
 import {rankPicks} from '../frontend/src/pick-ranking.ts'
@@ -52,7 +52,7 @@ const tickerParts=value=>value.split(',').map(ticker=>ticker.trim()).filter(Bool
 const awardTickers=row=>row.tickers.map(ticker=>ticker+(row.exchange==='TSX'?'.TO':row.exchange==='TSXV'?'.V':''))
 const owners=row=>text(row.owners?.map(owner=>[owner.name,owner.role].filter(Boolean).join(' — ')).join(', '))
 
-async function describeEvent(section,row,picks){
+async function describeEvent(section,row,picks,moves){
   let label,tickers,reason,url,activity
   switch(section){
     case 'form4':
@@ -90,7 +90,8 @@ async function describeEvent(section,row,picks){
   const description=await stockDescription(row.company,tickers,{cik:row.issuerCik,activity})
   const pick=tickers.map(ticker=>picks.get(ticker)).filter(Boolean).sort((a,b)=>b.score-a.score)[0]
   return alertCard({label,tickers,description,reason,assessment:potential(section,row,pick),url,
-    ownership:section==='form4'?ownershipSummary(row.ownershipEstimate):undefined})
+    ownership:section==='form4'?ownershipSummary(row.ownershipEstimate):undefined,
+    stockChange:section==='form4'?stockChangeSummary(moves?.find(move=>move.ticker===row.ticker)):undefined})
 }
 
 const disclosureDate=row=>(row.publication??row.filed)?.slice(0,10)
@@ -161,12 +162,12 @@ async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks,recent
         }
         if(prior){seen.add(entry.id);continue}
         for(const ticker of award.tickers) firstAwardTickers.add(ticker)
-        const card=await describeEvent(name,entry.row,picks)
+        const card=await describeEvent(name,entry.row,picks,congress?.form4Returns?.[entry.row.id])
         batch.push({...entry,card})
         await flush()
         continue
       }
-      const card=await describeEvent(name,entry.row,picks)
+      const card=await describeEvent(name,entry.row,picks,congress?.form4Returns?.[entry.row.id])
       if(batch.length===MAX_CARDS_PER_MESSAGE) await flush()
       batch.push({...entry,card})
     }
@@ -204,7 +205,7 @@ async function sendRecentTest(webhook){
   }
   const latest=candidates.filter(candidate=>candidate.date).sort((a,b)=>b.date.localeCompare(a.date))[0]
   if(!latest) throw Error('No qualifying event in the available published snapshots')
-  const card=await describeEvent(latest.section,latest.row,new Map())
+  const card=await describeEvent(latest.section,latest.row,new Map(),congress.value?.form4Returns?.[latest.row.id])
   await send(webhook,{content:'**TEST — Published market data**',embeds:[card]})
   console.log('Discord accepted a published-data test: '+latest.section+' · '+card.title+' · '+latest.date)
 }
@@ -236,7 +237,7 @@ async function main(){
       ['congress',{company,ticker:'EXAMPLE',filed:date,name:'Example Member',low:100000,high:250000,delay:35}]
     ]
     for(const [section,row] of samples){
-      await send(webhook,{content:'**TEST — Sample data**',embeds:[await describeEvent(section,row,new Map())]})
+      await send(webhook,{content:'**TEST — Sample data**',embeds:[await describeEvent(section,row,new Map(),section==='form4'?[{ticker:row.ticker,value:4.25,start:date,end:'2026-01-15'}]:undefined)]})
       console.log('Discord accepted test alert: '+section)
     }
     return

@@ -75,7 +75,15 @@ export function ownershipSummary(estimate){
     'Estimate for the position reported on this filing line.'
 }
 
-export function alertCard({label,tickers,description,reason,assessment,url,ownership}){
+const stockChangeNumber=new Intl.NumberFormat('en-US',{maximumFractionDigits:2,signDisplay:'exceptZero'})
+
+export function stockChangeSummary(move){
+  if(!Number.isFinite(move?.value)||!move.start||!move.end)
+    return 'Comparable closing prices are unavailable.'
+  return '**'+stockChangeNumber.format(move.value)+'%** · '+move.start+' to '+move.end+'\nSplit-adjusted closing prices.'
+}
+
+export function alertCard({label,tickers,description,reason,assessment,url,ownership,stockChange}){
   return {
     author:{name:label},
     title:tickers.map(text).filter(Boolean).join(' · ').slice(0,256)||'Stock alert',
@@ -85,6 +93,7 @@ export function alertCard({label,tickers,description,reason,assessment,url,owner
     fields:[
       {name:'Why it triggered',value:reason.slice(0,650)},
       ...(ownership?[{name:'Reported ownership',value:ownership}]:[]),
+      ...(stockChange?[{name:'Stock change since purchase',value:stockChange}]:[]),
       {name:'Potential',value:assessment.slice(0,450)}
     ]
   }
