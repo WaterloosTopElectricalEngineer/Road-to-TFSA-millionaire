@@ -1,5 +1,7 @@
 import {mkdir,readFile,rename,writeFile} from 'node:fs/promises'
+import {alertMessage,potential,stockDescription,text} from './alert-analysis.mjs'
 import {companyName,hasPriorAward} from './contract-history.mjs'
+import {companyKey} from '../frontend/src/model.ts'
 import {rankPicks} from '../frontend/src/pick-ranking.ts'
 
 const LIVE = 'https://waterloostopelectricalengineer.github.io/Road-to-TFSA-millionaire/'
@@ -33,30 +35,65 @@ async function save(state){
 }
 
 const usd=value=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2}).format(value)
-const text=value=>String(value??'').replace(/[\r\n<>*_~`|]/g,' ').trim().slice(0,180)
 const link=(feed,id)=>'<'+LIVE+'#/'+feed+(id?'/'+encodeURIComponent(id):'')+'>'
 
-async function eventAlerts(webhook,state,[congress,us,ca,fda,form4]){
-  const healthy=feed=>feed?.updated&&!feed.error&&feed.status!=='failed'
+const healthy=feed=>feed?.updated&&!feed.error&&feed.status!=='failed'
+const tickerParts=value=>value.split(',').map(ticker=>ticker.trim()).filter(Boolean)
+const awardTickers=row=>row.tickers.map(ticker=>ticker+(row.exchange==='TSX'?'.TO':row.exchange==='TSXV'?'.V':''))
+const owners=row=>text(row.owners?.map(owner=>[owner.name,owner.role].filter(Boolean).join(' — ')).join(', '))
+
+async function describeEvent(section,row,picks){
+  let label,tickers,reason,url,activity
+  switch(section){
+    case 'form4':
+      label='SEC Form 4'
+      tickers=[row.ticker]
+      reason=(owners(row)||'A reporting insider')+' disclosed a '+usd(row.amount)+' purchase on '+row.date+', meeting the US$100,000 minimum.'
+      url=link('form4',row.id)
+      break
+    case 'fda':
+      label='FDA Approvals'
+      tickers=tickerParts(row.ticker)
+      reason='FDA recorded '+text(row.kind||'an approval')+' for '+text(row.title)+' on '+row.date+'.'
+      activity='Drug sponsor for '+row.title
+      url=link('fda',row.id)
+      break
+    case 'congress':
+      label='Congressional Trades'
+      tickers=[row.ticker]
+      reason=text(row.name)+' disclosed a purchase of '+usd(row.low)+(row.high==null?'+':'–'+usd(row.high))+
+        ' on '+row.filed+'. The disclosed minimum is at least US$100,000.'
+      url=link('trade',row.id)
+      break
+    case 'contracts': {
+      label='Government Contracts'
+      tickers=awardTickers(row)
+      const amount=Number.isFinite(row.amount)?' for '+(row.currency??'USD')+' '+usd(row.amount):''
+      reason=text(row.agency||row.country||'U.S. federal agency')+' recorded an award'+amount+' on '+row.date+
+        '. No earlier award surfaced in the U.S. and Canadian federal sources searched.'+
+        (row.description?' Award: '+text(row.description):'')
+      activity=row.industry||row.description
+      url=link('contracts',companyKey(row))
+      break
+    }
+  }
+  const description=await stockDescription(row.company,tickers,{cik:row.issuerCik,activity})
+  const pick=tickers.map(ticker=>picks.get(ticker)).filter(Boolean).sort((a,b)=>b.score-a.score)[0]
+  return alertMessage({label,tickers,description,reason,assessment:potential(section,row,pick),url})
+}
+
+async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks){
   const contracts=[us,ca].filter(healthy).flatMap(feed=>feed.awards??[])
   const eventFeeds=[
     ['form4',form4,form4?.items?.filter(row=>row.amount>=100000).map(row=>({
-      id:[row.accession,row.ticker,row.date,row.shares,row.price,row.following].join('|'),
-      message:'**SEC Form 4 purchase** · '+text(row.ticker)+' · '+usd(row.amount)+' · '+row.date+'\n'+
-        text(row.owners?.map(owner=>[owner.name,owner.role].filter(Boolean).join(' — ')).join(', '))+'\n'+link('form4',row.id)
+      id:[row.accession,row.ticker,row.date,row.shares,row.price,row.following].join('|'),row
     }))],
-    ['fda',fda,fda?.items?.map(row=>({id:row.id,
-      message:'**FDA approval** · '+text(row.ticker)+' · '+text(row.title)+' · '+row.date+'\n'+link('fda',row.id)
-    }))],
+    ['fda',fda,fda?.items?.map(row=>({id:row.id,row}))],
     ['congress',congress,congress?.trades?.filter(row=>row.action==='Purchase'&&row.asset==='ST'&&row.ticker&&row.low>=100000).map(row=>({
-      id:row.signalKey??row.id,message:'**Congressional stock purchase** · '+text(row.ticker)+' · '+usd(row.low)+
-        (row.high==null?'+':'–'+usd(row.high))+' · '+text(row.name)+' · disclosed '+row.filed+'\n'+link('trade',row.id)
+      id:row.signalKey??row.id,row
     }))],
     ['contracts',healthy(us)&&healthy(ca)?us:null,contracts.filter(row=>row.tickers?.length&&row.match==='Recipient'&&
-      /^\d{4}-\d{2}-\d{2}$/.test(row.date)&&(!row.country||row.contractType==='Contract')).map(row=>({
-        id:row.id,award:row,message:'**First federal contract found** · '+text(row.tickers.join(', '))+' · '+text(row.company)+
-          ' · '+(row.country??'United States')+' · '+row.date+'\n'+text(row.description)+'\n'+link('contracts')
-      }))]
+      /^\d{4}-\d{2}-\d{2}$/.test(row.date)&&(!row.country||row.contractType==='Contract')).map(row=>({id:row.id,row}))]
   ]
   state.events??={}
   state.firstAwardTickers??=[]
@@ -86,7 +123,7 @@ async function eventAlerts(webhook,state,[congress,us,ca,fda,form4]){
       batch=[]
     }
     for(const entry of pending){
-      const award=entry.award
+      const award=name==='contracts'?entry.row:null
       if(award){
         const vendor=companyName(award.company)
         if(!vendor||award.tickers.some(ticker=>firstAwardTickers.has(ticker))||contracts.some(row=>row.date&&row.date<award.date&&
@@ -103,12 +140,14 @@ async function eventAlerts(webhook,state,[congress,us,ca,fda,form4]){
         }
         if(prior){seen.add(entry.id);continue}
         for(const ticker of award.tickers) firstAwardTickers.add(ticker)
-        batch.push(entry)
+        const message=await describeEvent(name,entry.row,picks)
+        batch.push({...entry,message})
         await flush()
         continue
       }
-      if(batch.reduce((length,item)=>length+item.message.length+2,0)+entry.message.length>1900) await flush()
-      batch.push(entry)
+      const message=await describeEvent(name,entry.row,picks)
+      if(batch.reduce((length,item)=>length+item.message.length+2,0)+message.length>1900) await flush()
+      batch.push({...entry,message})
     }
     await flush()
     state.events[name]=[...seen]
@@ -126,15 +165,18 @@ async function main(){
   }
   if(!/^https:\/\/discord\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(webhook)) throw Error('Discord webhook URL has an unexpected format')
   if(process.env.PICKS_TEST_EVENTS==='true'){
+    const company='Example Public Company'
+    const date='2026-01-12'
     const samples=[
-      ['SEC Form 4 purchase','Sample insider purchase of US$125,000.','form4'],
-      ['FDA drug approval','Sample drug approval for a publicly traded company.','fda'],
-      ['First federal contract','Sample award with no earlier federal contract found.','contracts'],
-      ['Congressional stock purchase','Sample disclosure with a US$100,000–US$250,000 purchase range.','feed']
+      ['form4',{company,ticker:'EXAMPLE',date,amount:125000,owners:[{name:'Example Director',role:'Director'}]}],
+      ['fda',{company,ticker:'EXAMPLE',date,kind:'Original approval',title:'Example Therapy'}],
+      ['contracts',{company,tickers:['EXAMPLE'],date,country:'Canada',exchange:'TSX',currency:'CAD',amount:500000,
+        industry:'Industrial equipment',description:'Example equipment award'}],
+      ['congress',{company,ticker:'EXAMPLE',filed:date,name:'Example Member',low:100000,high:250000,delay:35}]
     ]
-    for(const [label,example,route] of samples){
-      await send(webhook,'**TEST — '+label+'**\n'+example+'\n'+link(route))
-      console.log('Discord accepted test alert: '+label)
+    for(const [section,row] of samples){
+      await send(webhook,'**TEST — Sample data**\n'+await describeEvent(section,row,new Map()))
+      console.log('Discord accepted test alert: '+section)
     }
     return
   }
@@ -146,27 +188,33 @@ async function main(){
   const files=['snapshot','contracts','canadian-contracts','fda','form4']
   const snapshots=await Promise.all(files.map(file=>read(DIRECTORY+'/'+file+'.json')))
   const state=await read(STATE)??{}
-  await eventAlerts(webhook,state,snapshots)
+  const [congress,contracts,canada,fda,form4]=snapshots
+  const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Toronto'})
+  const ranking=rankPicks(healthy(congress)?congress:{trades:[]},
+    {contracts:healthy(contracts)?contracts:undefined,canada:healthy(canada)?canada:undefined,
+      fda:healthy(fda)?fda:undefined,form4:healthy(form4)?form4:undefined},today)
+  await eventAlerts(webhook,state,snapshots,new Map(ranking.map(pick=>[pick.ticker,pick])))
   if(snapshots.some(snapshot=>!snapshot?.updated||snapshot.error||snapshot.status==='failed')){
     console.log('Skipped Ultimate Picks alerts because at least one snapshot is unavailable')
     return
   }
   const minScore=Number(process.env.PICKS_MIN_SCORE||0)
   if(!Number.isInteger(minScore)||minScore<0||minScore>100) throw Error('PICKS_MIN_SCORE must be a whole number from 0 to 100')
-  const [congress,contracts,canada,fda,form4]=snapshots
-  const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Toronto'})
-  const picks=rankPicks(congress,{contracts,canada,fda,form4},today)
+  const picks=ranking
     .filter(pick=>pick.score>=minScore&&pick.coverage>=2)
   const previous=new Set(state.notified??[])
   const pending=picks.filter(pick=>!previous.has(pick.ticker)).slice(0,MAX_PER_RUN)
-  if(pending.length){
-    const entries=pending.map(pick=>{
-      const evidence=pick.factors.filter(factor=>factor.points>0).map(factor=>factor.source+' '+factor.points).join(' · ')
-      return '**'+pick.ticker+'** · '+pick.score+'/100 · '+evidence+'\n<'+LIVE+'#/picks/'+encodeURIComponent(pick.ticker)+'>'
-    })
-    await send(webhook,'**The Ultimate Picks — new qualifying signals**\n\n'+entries.join('\n\n'))
+  const confirmed=new Set(previous)
+  for(const pick of pending){
+    const evidence=pick.factors.filter(factor=>factor.points>0).map(factor=>factor.source+' '+factor.points).join(' · ')
+    const tickers=[pick.ticker]
+    const description=await stockDescription(pick.company,tickers,{activity:pick.signals[0]?.label})
+    await send(webhook,alertMessage({label:'The Ultimate Picks',tickers,description,
+      reason:pick.score+'/100 with evidence from '+pick.coverage+' sections · '+evidence,
+      assessment:potential('picks',null,pick),url:link('picks',pick.ticker)}))
+    confirmed.add(pick.ticker)
+    await save({...state,notified:[...confirmed]})
   }
-  const confirmed=new Set([...previous,...pending.map(pick=>pick.ticker)])
   const notified=picks.filter(pick=>confirmed.has(pick.ticker)).map(pick=>pick.ticker)
   await save({...state,notified})
   console.log('Ultimate Picks alerts sent for '+pending.length+' qualifying tickers')
