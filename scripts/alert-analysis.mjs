@@ -63,7 +63,19 @@ const alertColors={
   'The Ultimate Picks':0xc19036
 }
 
-export function alertCard({label,tickers,description,reason,assessment,url}){
+const ownershipNumber=new Intl.NumberFormat('en-US',{maximumFractionDigits:6})
+const ownershipValue=value=>value>0&&value<0.000001?'<0.000001':ownershipNumber.format(value)
+
+export function ownershipSummary(estimate){
+  if(!Number.isFinite(estimate?.after)||!Number.isFinite(estimate?.change))
+    return 'Ownership estimate unavailable from the filing and issuer share count.'
+  const change=estimate.change
+  return '**After purchase:** '+ownershipValue(estimate.after)+'%\n'+
+    '**Increase:** '+(change>0?'+':'')+ownershipValue(change)+' percentage points\n'+
+    'Estimate for the position reported on this filing line.'
+}
+
+export function alertCard({label,tickers,description,reason,assessment,url,ownership}){
   return {
     author:{name:label},
     title:tickers.map(text).filter(Boolean).join(' · ').slice(0,256)||'Stock alert',
@@ -72,6 +84,7 @@ export function alertCard({label,tickers,description,reason,assessment,url}){
     description:description.slice(0,360),
     fields:[
       {name:'Why it triggered',value:reason.slice(0,650)},
+      ...(ownership?[{name:'Reported ownership',value:ownership}]:[]),
       {name:'Potential',value:assessment.slice(0,450)}
     ]
   }

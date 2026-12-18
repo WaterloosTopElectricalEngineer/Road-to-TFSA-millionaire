@@ -1,5 +1,5 @@
 import {mkdir,readFile,rename,writeFile} from 'node:fs/promises'
-import {alertCard,potential,stockDescription,text} from './alert-analysis.mjs'
+import {alertCard,ownershipSummary,potential,stockDescription,text} from './alert-analysis.mjs'
 import {companyName,hasPriorAward} from './contract-history.mjs'
 import {companyKey} from '../frontend/src/model.ts'
 import {rankPicks} from '../frontend/src/pick-ranking.ts'
@@ -89,7 +89,8 @@ async function describeEvent(section,row,picks){
   }
   const description=await stockDescription(row.company,tickers,{cik:row.issuerCik,activity})
   const pick=tickers.map(ticker=>picks.get(ticker)).filter(Boolean).sort((a,b)=>b.score-a.score)[0]
-  return alertCard({label,tickers,description,reason,assessment:potential(section,row,pick),url})
+  return alertCard({label,tickers,description,reason,assessment:potential(section,row,pick),url,
+    ownership:section==='form4'?ownershipSummary(row.ownershipEstimate):undefined})
 }
 
 const disclosureDate=row=>(row.publication??row.filed)?.slice(0,10)
@@ -228,7 +229,7 @@ async function main(){
     const company='Example Public Company'
     const date='2026-01-12'
     const samples=[
-      ['form4',{company,ticker:'EXAMPLE',date,amount:125000,owners:[{name:'Example Director',role:'Director'}]}],
+      ['form4',{company,ticker:'EXAMPLE',date,amount:125000,ownershipEstimate:{after:2.48,change:0.06},owners:[{name:'Example Director',role:'Director'}]}],
       ['fda',{company,ticker:'EXAMPLE',date,kind:'Original approval',title:'Example Therapy'}],
       ['contracts',{company,tickers:['EXAMPLE'],date,country:'Canada',exchange:'TSX',currency:'CAD',amount:500000,
         industry:'Industrial equipment',description:'Example equipment award'}],
