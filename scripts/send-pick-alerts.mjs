@@ -1,5 +1,5 @@
 import {mkdir,readFile,rename,writeFile} from 'node:fs/promises'
-import {alertMessage,potential,stockDescription,text} from './alert-analysis.mjs'
+import {alertCard,potential,stockDescription,text} from './alert-analysis.mjs'
 import {companyName,hasPriorAward} from './contract-history.mjs'
 import {companyKey} from '../frontend/src/model.ts'
 import {rankPicks} from '../frontend/src/pick-ranking.ts'
@@ -8,18 +8,20 @@ const LIVE = 'https://waterloostopelectricalengineer.github.io/Road-to-TFSA-mill
 const DIRECTORY = 'frontend/public/data'
 const STATE = 'data/cache/pick-alerts.json'
 const MAX_PER_RUN = 5
+// Four bounded cards fit within Discord’s 6,000-character embed limit.
+const MAX_CARDS_PER_MESSAGE = 4
 
 async function read(path){
   try{return JSON.parse(await readFile(path,'utf8'))}
   catch(error){if(error.code==='ENOENT') return null;throw error}
 }
 
-async function send(webhook,content){
+async function send(webhook,payload){
   try{
     const response=await fetch(webhook,{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({content,allowed_mentions:{parse:[]}})
+      body:JSON.stringify({...payload,allowed_mentions:{parse:[]}})
     })
     if(!response.ok) throw Error('Discord delivery failed ('+response.status+')')
   }catch(error){
@@ -35,7 +37,7 @@ async function save(state){
 }
 
 const usd=value=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2}).format(value)
-const link=(feed,id)=>'<'+LIVE+'#/'+feed+(id?'/'+encodeURIComponent(id):'')+'>'
+const link=(feed,id)=>LIVE+'#/'+feed+(id?'/'+encodeURIComponent(id):'')
 
 const healthy=feed=>feed?.updated&&!feed.error&&feed.status!=='failed'
 const tickerParts=value=>value.split(',').map(ticker=>ticker.trim()).filter(Boolean)
@@ -79,7 +81,7 @@ async function describeEvent(section,row,picks){
   }
   const description=await stockDescription(row.company,tickers,{cik:row.issuerCik,activity})
   const pick=tickers.map(ticker=>picks.get(ticker)).filter(Boolean).sort((a,b)=>b.score-a.score)[0]
-  return alertMessage({label,tickers,description,reason,assessment:potential(section,row,pick),url})
+  return alertCard({label,tickers,description,reason,assessment:potential(section,row,pick),url})
 }
 
 async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks){
@@ -114,7 +116,7 @@ async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks){
     let batch=[]
     async function flush(){
       if(!batch.length) return
-      await send(webhook,batch.map(entry=>entry.message).join('\n\n'))
+      await send(webhook,{embeds:batch.map(entry=>entry.card)})
       for(const entry of batch) seen.add(entry.id)
       state.events[name]=[...seen]
       state.firstAwardTickers=[...firstAwardTickers]
@@ -140,14 +142,14 @@ async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks){
         }
         if(prior){seen.add(entry.id);continue}
         for(const ticker of award.tickers) firstAwardTickers.add(ticker)
-        const message=await describeEvent(name,entry.row,picks)
-        batch.push({...entry,message})
+        const card=await describeEvent(name,entry.row,picks)
+        batch.push({...entry,card})
         await flush()
         continue
       }
-      const message=await describeEvent(name,entry.row,picks)
-      if(batch.reduce((length,item)=>length+item.message.length+2,0)+message.length>1900) await flush()
-      batch.push({...entry,message})
+      const card=await describeEvent(name,entry.row,picks)
+      if(batch.length===MAX_CARDS_PER_MESSAGE) await flush()
+      batch.push({...entry,card})
     }
     await flush()
     state.events[name]=[...seen]
@@ -175,13 +177,13 @@ async function main(){
       ['congress',{company,ticker:'EXAMPLE',filed:date,name:'Example Member',low:100000,high:250000,delay:35}]
     ]
     for(const [section,row] of samples){
-      await send(webhook,'**TEST — Sample data**\n'+await describeEvent(section,row,new Map()))
+      await send(webhook,{content:'**TEST — Sample data**',embeds:[await describeEvent(section,row,new Map())]})
       console.log('Discord accepted test alert: '+section)
     }
     return
   }
   if(process.env.PICKS_TEST_ALERT==='true'){
-    await send(webhook,'✅ **Road to TFSA Millionaire** · Ultimate Picks phone alerts are connected.\n<'+LIVE+'#/picks>')
+    await send(webhook,{content:'✅ **Road to TFSA Millionaire** · Ultimate Picks phone alerts are connected.\n<'+LIVE+'#/picks>'})
     console.log('Sent test notification')
     return
   }
@@ -209,9 +211,9 @@ async function main(){
     const evidence=pick.factors.filter(factor=>factor.points>0).map(factor=>factor.source+' '+factor.points).join(' · ')
     const tickers=[pick.ticker]
     const description=await stockDescription(pick.company,tickers,{activity:pick.signals[0]?.label})
-    await send(webhook,alertMessage({label:'The Ultimate Picks',tickers,description,
+    await send(webhook,{embeds:[alertCard({label:'The Ultimate Picks',tickers,description,
       reason:pick.score+'/100 with evidence from '+pick.coverage+' sections · '+evidence,
-      assessment:potential('picks',null,pick),url:link('picks',pick.ticker)}))
+      assessment:potential('picks',null,pick),url:link('picks',pick.ticker)})]})
     confirmed.add(pick.ticker)
     await save({...state,notified:[...confirmed]})
   }

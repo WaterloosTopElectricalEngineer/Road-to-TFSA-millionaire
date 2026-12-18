@@ -55,7 +55,24 @@ export function potential(section,row,pick){
     :'')
 }
 
-export function alertMessage({label,tickers,description,reason,assessment,url}){
-  return ['**'+label+' · '+tickers.join(', ')+'**','**Stock:** '+description,'**Why it triggered:** '+reason,
-    '**Potential:** '+assessment,url].join('\n')
+const alertColors={
+  'SEC Form 4':0x526cde,
+  'FDA Approvals':0x21896d,
+  'Government Contracts':0xb66b25,
+  'Congressional Trades':0x8662c0,
+  'The Ultimate Picks':0xc19036
+}
+
+export function alertCard({label,tickers,description,reason,assessment,url}){
+  return {
+    author:{name:label},
+    title:tickers.map(text).filter(Boolean).join(' · ').slice(0,256)||'Stock alert',
+    url,
+    color:alertColors[label],
+    description:description.slice(0,360),
+    fields:[
+      {name:'Why it triggered',value:reason.slice(0,650)},
+      {name:'Potential',value:assessment.slice(0,450)}
+    ]
+  }
 }
