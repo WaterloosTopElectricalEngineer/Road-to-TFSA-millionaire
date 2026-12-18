@@ -64,7 +64,7 @@ async function readScreenshot(attachments){
       const {stdout}=await run('tesseract',[file,'stdout','--psm','11'],{timeout:20000})
       for(const line of stdout.split('\n')){
         const first=line.trim().split(/\s+/)[0]
-        if(tickerPattern.test(first)&&!['CAD','USD','TFSA','RRSP','FHSA','RESP','CASH'].includes(first)) symbols.add(first)
+        if(tickerPattern.test(first)&&!['CAD','USD','TFSA','RRSP','FHSA','RESP','CASH','II','O','ES'].includes(first)) symbols.add(first)
       }
     }
   }finally{
