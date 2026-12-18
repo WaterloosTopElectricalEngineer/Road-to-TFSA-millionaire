@@ -18,16 +18,23 @@ async function read(path){
 
 async function send(webhook,payload){
   const content=['@everyone',process.env.DISCORD_ALERT_GREETING?.trim(),payload.content].filter(Boolean).join('\n')
-  try{
-    const response=await fetch(webhook,{
-      method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({...payload,content,allowed_mentions:{parse:['everyone']}})
-    })
-    if(!response.ok) throw Error('Discord delivery failed ('+response.status+')')
-  }catch(error){
-    if(error.message.startsWith('Discord delivery failed (')) throw error
-    throw Error('Discord delivery failed')
+  for(let attempt=0;attempt<5;attempt++){
+    let response
+    try{
+      response=await fetch(webhook,{
+        method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({...payload,content,allowed_mentions:{parse:['everyone']}})
+      })
+    }catch{
+      throw Error('Discord delivery failed')
+    }
+    if(response.ok) return
+    if(response.status!==429||attempt===4) throw Error('Discord delivery failed ('+response.status+')')
+    const body=await response.json().catch(()=>null)
+    const delay=Number(body?.retry_after??response.headers.get('Retry-After')??2)
+    if(!Number.isFinite(delay)||delay<0||delay>60) throw Error('Discord rate limit requires a later retry')
+    await new Promise(resolve=>setTimeout(resolve,Math.ceil(delay*1000)+250))
   }
 }
 
