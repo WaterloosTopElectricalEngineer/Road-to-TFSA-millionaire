@@ -159,14 +159,54 @@ async function eventAlerts(webhook,state,[congress,us,ca,fda,form4],picks){
   }
 }
 
+async function publishedFeed(file){
+  const response=await fetch(LIVE+'data/'+file,{cache:'no-store',signal:AbortSignal.timeout(15000)})
+  if(!response.ok) throw Error('Published snapshot unavailable: '+file)
+  if(!file.endsWith('.gz')) return response.json()
+  return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json()
+}
+
+async function sendRecentTest(webhook){
+  const [congress,form4,fda]=await Promise.allSettled(
+    ['snapshot.json.gz','form4.json','fda.json'].map(file=>publishedFeed(file)))
+  const candidates=[]
+  if(healthy(congress.value)){
+    for(const row of congress.value.trades){
+      if(row.action==='Purchase'&&row.asset==='ST'&&row.ticker&&row.low>=100000)
+        candidates.push({section:'congress',row,date:(row.publication??row.filed)?.slice(0,10)})
+    }
+  }
+  if(healthy(form4.value)){
+    for(const row of form4.value.items){
+      if(row.amount>=100000) candidates.push({section:'form4',row,date:row.filed})
+    }
+  }
+  if(healthy(fda.value)){
+    for(const row of fda.value.items) candidates.push({section:'fda',row,date:row.date})
+  }
+  const latest=candidates.filter(candidate=>candidate.date).sort((a,b)=>b.date.localeCompare(a.date))[0]
+  if(!latest) throw Error('No qualifying event in the available published snapshots')
+  const card=await describeEvent(latest.section,latest.row,new Map())
+  await send(webhook,{content:'**TEST — Published market data**',embeds:[card]})
+  console.log('Discord accepted a published-data test: '+latest.section+' · '+card.title+' · '+latest.date)
+}
+
 async function main(){
-  const webhook=process.env.PICKS_DISCORD_WEBHOOK
+  const testMode=['PICKS_TEST_ALERT','PICKS_TEST_EVENTS','PICKS_TEST_LIVE'].some(key=>process.env[key]==='true')
+  const liveWebhook=process.env.PICKS_DISCORD_WEBHOOK
+  const webhook=testMode?process.env.PICKS_DISCORD_TEST_WEBHOOK:liveWebhook
   if(!webhook){
-    if(process.env.PICKS_TEST_ALERT==='true'||process.env.PICKS_TEST_EVENTS==='true') throw Error('Set the PICKS_DISCORD_WEBHOOK repository secret first')
+    if(testMode) throw Error('Set the PICKS_DISCORD_TEST_WEBHOOK repository secret for the test channel first')
     console.log('Ultimate Picks alerts are disabled')
     return
   }
-  if(!/^https:\/\/discord\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(webhook)) throw Error('Discord webhook URL has an unexpected format')
+  const webhookId=url=>/^https:\/\/discord\.com\/api\/webhooks\/(\d+)\/[\w-]+$/.exec(url)?.[1]
+  if(!webhookId(webhook)) throw Error('Discord webhook URL has an unexpected format')
+  if(testMode&&webhookId(webhook)===webhookId(liveWebhook)) throw Error('The test webhook must be different from the genuine alert webhook')
+  if(process.env.PICKS_TEST_LIVE==='true'){
+    await sendRecentTest(webhook)
+    return
+  }
   if(process.env.PICKS_TEST_EVENTS==='true'){
     const company='Example Public Company'
     const date='2026-01-12'

@@ -12,6 +12,10 @@ on:
         description: Send one test message for each of the four market alert categories
         type: boolean
         default: false
+      test_live_alert:
+        description: Send one test card using a recent qualifying event from the published feeds
+        type: boolean
+        default: false
 concurrency:
   group: capitol-signal-refresh
   cancel-in-progress: false
@@ -19,7 +23,7 @@ permissions:
   contents: read
 jobs:
   test-alerts:
-    if: inputs.test_event_alerts == true
+    if: inputs.test_event_alerts || inputs.test_pick_alert || inputs.test_live_alert
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -27,14 +31,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Send four Discord test alerts
+      - name: Send Discord test alerts
         env:
           PICKS_DISCORD_WEBHOOK: ${{ secrets.PICKS_DISCORD_WEBHOOK }}
           DISCORD_ALERT_GREETING: ${{ secrets.DISCORD_ALERT_GREETING }}
-          PICKS_TEST_EVENTS: 'true'
+          PICKS_DISCORD_TEST_WEBHOOK: ${{ secrets.PICKS_DISCORD_TEST_WEBHOOK }}
+          PICKS_TEST_EVENTS: ${{ inputs.test_event_alerts }}
+          PICKS_TEST_ALERT: ${{ inputs.test_pick_alert }}
+          PICKS_TEST_LIVE: ${{ inputs.test_live_alert }}
         run: node scripts/send-pick-alerts.mjs
   build:
-    if: inputs.test_event_alerts != true
+    if: "!inputs.test_event_alerts && !inputs.test_pick_alert && !inputs.test_live_alert"
     runs-on: ubuntu-latest
     timeout-minutes: 25
     outputs:
@@ -115,7 +122,6 @@ jobs:
           PICKS_DISCORD_WEBHOOK: ${{ secrets.PICKS_DISCORD_WEBHOOK }}
           DISCORD_ALERT_GREETING: ${{ secrets.DISCORD_ALERT_GREETING }}
           PICKS_MIN_SCORE: ${{ vars.PICKS_MIN_SCORE }}
-          PICKS_TEST_ALERT: ${{ inputs.test_pick_alert }}
         run: node scripts/send-pick-alerts.mjs
       - uses: actions/cache/save@v4
         if: always()
