@@ -120,11 +120,24 @@ async function eventAlerts(webhook,state,[congress,us,ca,fda,form4]){
 async function main(){
   const webhook=process.env.PICKS_DISCORD_WEBHOOK
   if(!webhook){
-    if(process.env.PICKS_TEST_ALERT==='true') throw Error('Set the PICKS_DISCORD_WEBHOOK repository secret first')
+    if(process.env.PICKS_TEST_ALERT==='true'||process.env.PICKS_TEST_EVENTS==='true') throw Error('Set the PICKS_DISCORD_WEBHOOK repository secret first')
     console.log('Ultimate Picks alerts are disabled')
     return
   }
   if(!/^https:\/\/discord\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(webhook)) throw Error('Discord webhook URL has an unexpected format')
+  if(process.env.PICKS_TEST_EVENTS==='true'){
+    const samples=[
+      ['SEC Form 4 purchase','Sample insider purchase of US$125,000.','form4'],
+      ['FDA drug approval','Sample drug approval for a publicly traded company.','fda'],
+      ['First federal contract','Sample award with no earlier federal contract found.','contracts'],
+      ['Congressional stock purchase','Sample disclosure with a US$100,000–US$250,000 purchase range.','feed']
+    ]
+    for(const [label,example,route] of samples){
+      await send(webhook,'**TEST — '+label+'**\n'+example+'\n'+link(route))
+      console.log('Discord accepted test alert: '+label)
+    }
+    return
+  }
   if(process.env.PICKS_TEST_ALERT==='true'){
     await send(webhook,'✅ **Road to TFSA Millionaire** · Ultimate Picks phone alerts are connected.\n<'+LIVE+'#/picks>')
     console.log('Sent test notification')

@@ -8,13 +8,32 @@ on:
         description: Send a test Discord notification for Ultimate Picks
         type: boolean
         default: false
+      test_event_alerts:
+        description: Send one test message for each of the four market alert categories
+        type: boolean
+        default: false
 concurrency:
   group: capitol-signal-refresh
   cancel-in-progress: false
 permissions:
   contents: read
 jobs:
+  test-alerts:
+    if: inputs.test_event_alerts == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Send four Discord test alerts
+        env:
+          PICKS_DISCORD_WEBHOOK: ${{ secrets.PICKS_DISCORD_WEBHOOK }}
+          PICKS_TEST_EVENTS: 'true'
+        run: node scripts/send-pick-alerts.mjs
   build:
+    if: inputs.test_event_alerts != true
     runs-on: ubuntu-latest
     timeout-minutes: 25
     outputs:
