@@ -8,8 +8,8 @@ const LIVE = 'https://waterloostopelectricalengineer.github.io/Road-to-TFSA-mill
 const DIRECTORY = 'frontend/public/data'
 const STATE = 'data/cache/pick-alerts.json'
 const MAX_PER_RUN = 5
-// Four bounded cards fit within Discord’s 6,000-character embed limit.
-const MAX_CARDS_PER_MESSAGE = 4
+// Three bounded cards fit within Discord’s 6,000-character embed limit.
+const MAX_CARDS_PER_MESSAGE = 3
 
 async function read(path){
   try{return JSON.parse(await readFile(path,'utf8'))}
