@@ -76,13 +76,21 @@ async function readScreenshot(attachments){
 async function readHoldings(bot){
   let screenshot
   let holdings=null
+  let ownerMessage=false
+  let repliedToScreenshot=false
+  let attachmentsVisible=false
   const replied=new Set()
   for await(const message of history(intake)){
     if(message.author?.id===bot&&message.message_reference?.message_id) replied.add(message.message_reference.message_id)
     if(message.author?.id!==owner) continue
+    ownerMessage=true
+    attachmentsVisible ||= Boolean(message.attachments?.length)
     holdings=confirmed(message)
     if(holdings) break
-    const images=message.attachments?.filter(file=>/^image\/(png|jpeg|webp)$/.test(file.content_type??'')&&file.size<=8_000_000)
+    const images=message.attachments?.filter(file=>file.size<=8_000_000&&
+      (/^image\/(png|jpeg|webp)$/.test(file.content_type??'')||
+        (!file.content_type&&/\.(png|jpe?g|webp)$/i.test(file.filename??''))))
+    repliedToScreenshot ||= Boolean(images?.length&&replied.has(message.id))
     if(!screenshot&&images?.length&&!replied.has(message.id)) screenshot={id:message.id,images:images.slice(0,4)}
   }
   if(screenshot){
@@ -90,6 +98,13 @@ async function readHoldings(bot){
     const example=guesses.length?'Possible tickers: **'+guesses.join(', ')+'**.\n':'I couldn’t read any ticker symbols.\n'
     await post(intake,{content:example+'Review the list and send `!track TICKER1 TICKER2` with all holdings to replace the tracked list. Use `!track none` to clear it.',
       message_reference:{message_id:screenshot.id,fail_if_not_exists:false}})
+    console.log('Posted screenshot review reply in the upload channel.')
+  }else if(repliedToScreenshot){
+    console.log('A screenshot already has a bot reply in the upload channel.')
+  }else if(!holdings){
+    console.log(!ownerMessage?'No messages from the configured owner in the upload channel.'
+      :attachmentsVisible?'No supported screenshot attachment from the configured owner.'
+      :'Owner messages found, but Discord returned no visible attachments.')
   }
   return holdings
 }
