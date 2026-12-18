@@ -94,19 +94,17 @@ async function readHoldings(bot){
   return holdings
 }
 
-async function requirePrivateChannels(){
+async function requireServerChannels(){
   const channels=await Promise.all([intake,output].map(channel=>discord('/channels/'+channel)))
-  const viewChannel=1024n
-  if(channels[0].guild_id!==channels[1].guild_id||channels.some(channel=>channel.type!==0||
-    !channel.permission_overwrites?.some(rule=>rule.id===channel.guild_id&&(BigInt(rule.deny)&viewChannel)!==0n))){
-    throw Error('Use two private text channels in the same server with View Channel denied for @everyone')
+  if(!channels[0].guild_id||channels[0].guild_id!==channels[1].guild_id||channels.some(channel=>channel.type!==0)){
+    throw Error('Use two text channels in the same Discord server')
   }
 }
 
 async function main(){
   if(!token||![intake,output,owner].every(value=>idPattern.test(value??''))||intake===output)
     throw Error('Configure the bot token, two distinct channel IDs, and Discord owner ID')
-  await requirePrivateChannels()
+  await requireServerChannels()
   const bot=(await discord('/users/@me')).id
   const holdings=await readHoldings(bot)
   if(!holdings?.size) return

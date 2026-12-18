@@ -1,4 +1,4 @@
-name: Private portfolio alerts
+name: Discord portfolio alerts
 on:
   workflow_dispatch:
   schedule:
@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: '24'
       - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
-      - name: Check private Discord channels
+      - name: Check portfolio channels
         env:
           PORTFOLIO_DISCORD_BOT_TOKEN: ${{ secrets.PORTFOLIO_DISCORD_BOT_TOKEN }}
           PORTFOLIO_DISCORD_INTAKE_CHANNEL: ${{ secrets.PORTFOLIO_DISCORD_INTAKE_CHANNEL }}
